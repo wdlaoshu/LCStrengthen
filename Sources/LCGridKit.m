@@ -9,6 +9,8 @@
 #import <ImageIO/ImageIO.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <mach-o/loader.h>
+#import <mach-o/nlist.h>
+#import <mach-o/dyld.h>
 #import <sys/stat.h>
 #import <string.h>
 #import <stdlib.h>
@@ -764,6 +766,76 @@ static NSString *LGBackgroundPath(void) {
     [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
     return [dir URLByAppendingPathComponent:@"background.jpg"].path;
 }
+
+typedef id (*LGNullaryGetter)(void);
+typedef id (*LGUnaryGetter)(id);
+typedef void (*LGBoolSetter)(id, BOOL);
+
+// LiveContainer tracks "hidden apps unlocked" in SharedModel, a pure-Swift class with
+// no ObjC surface: the native list reads that flag to decide whether to draw its
+// hidden section, so unlocking only in the grid left the native page locked. Swift
+// symbol names depend on the module/class mangling, so search the main image's symbol
+// table for the three accessors instead of hard-coding one spelling. A stripped binary
+// simply yields NULL and the unlock stays grid-only.
+static void *LGMainImageSymbol(const char *needle, const char *suffix) {
+    const struct mach_header_64 *header = (const struct mach_header_64 *)_dyld_get_image_header(0);
+    if (!header || header->magic != MH_MAGIC_64) return NULL;
+    intptr_t slide = _dyld_get_image_vmaddr_slide(0);
+    const uint8_t *base = (const uint8_t *)header;
+    const uint8_t *cursor = base + sizeof(struct mach_header_64);
+    for (uint32_t i = 0; i < header->ncmds; i++) {
+        const struct load_command *command = (const struct load_command *)cursor;
+        if (command->cmdsize < sizeof(struct load_command)) return NULL;
+        if (command->cmd == LC_SYMTAB) {
+            const struct symtab_command *table = (const struct symtab_command *)command;
+            const struct nlist_64 *symbols = (const struct nlist_64 *)(base + table->symoff);
+            const char *strings = (const char *)(base + table->stroff);
+            for (uint32_t j = 0; j < table->nsyms; j++) {
+                uint32_t index = symbols[j].n_un.n_strx;
+                if (index == 0) continue;
+                const char *name = strings + index;
+                if (!strstr(name, needle)) continue;
+                if (suffix && *suffix && !strstr(name, suffix)) continue;
+                if (symbols[j].n_value == 0) continue;
+                return (void *)(slide + symbols[j].n_value);
+            }
+            return NULL;
+        }
+        cursor += command->cmdsize;
+    }
+    return NULL;
+}
+
+static BOOL LGSyncHostHiddenUnlocked(void) {
+    static LGNullaryGetter sharedGetter;
+    static LGUnaryGetter modelGetter;
+    static LGBoolSetter flagSetter;
+    static BOOL resolved;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sharedGetter = (LGNullaryGetter)LGMainImageSymbol("DataManagerC6shared", "vgZ");
+        modelGetter = (LGUnaryGetter)LGMainImageSymbol("DataManagerC5model", "vg");
+        flagSetter = (LGBoolSetter)LGMainImageSymbol("SharedModelC", "isHiddenAppUnlockedSbvs");
+        resolved = sharedGetter && modelGetter && flagSetter;
+        LGLog(resolved ? @"Host hidden-app flag: Swift accessors found, native list will follow"
+                       : @"Host hidden-app flag: Swift accessors unavailable, grid-only unlock");
+    });
+    if (!resolved) return NO;
+    @try {
+        id manager = sharedGetter();
+        id model = manager ? modelGetter(manager) : nil;
+        if (!model) return NO;
+        flagSetter(model, YES);
+        return YES;
+    } @catch (__unused NSException *exception) {
+        return NO;
+    }
+}
+
+// Set while a hidden-app launch temporarily turns LCStrictHiding off, so a crash in
+// that window cannot leave the user's strict hiding silently disabled.
+static NSString *const LGRestoreStrictHidingKey = @"LCStrengthen.restoreStrictHiding";
+static NSString *const LGStrictHidingKey = @"LCStrictHiding";
 
 static NSUserDefaults *LGAppGroupDefaults(void) {
     NSString *groupID = LGGet(NSClassFromString(@"LCSharedUtils"), @"appGroupID");
@@ -1689,6 +1761,8 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 @property(nonatomic) CFTimeInterval awaySince;
 @property(nonatomic) NSUInteger lastLoggedCount;
 @property(nonatomic) BOOL hiddenUnlocked;
+// LC's own async authenticator is in flight (it sets the host-wide hidden flag).
+@property(nonatomic) BOOL unlockingViaHost;
 @property(nonatomic, strong) LAContext *unlockContext;
 @property(nonatomic) NSUInteger footerTapCount;
 @property(nonatomic) CFTimeInterval lastFooterTap;
@@ -1735,6 +1809,8 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 - (void)updateIconLayout;
 - (BOOL)lgContainerExists:(LGEntry *)entry;
 - (void)lgLaunchEntry:(LGEntry *)entry;
+- (void)lgRestoreStrictHidingIfNeeded;
+- (BOOL)lgPrepareHiddenLaunch:(LGEntry *)entry;
 - (BOOL)lgLaunchViaHostAPI:(LGEntry *)entry;
 - (BOOL)lgHandleRunningGuest:(LGEntry *)entry;
 - (void)lgUpdateTabVisibility;
@@ -2448,6 +2524,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 - (void)showNative { [self.view endEditing:YES]; [self lgEndRefreshing]; self.nativeMode = YES; self.loggedLayout = NO; self.lastNativeTitleProbe = 0; [self applyMode]; }
 - (void)showGrid { self.nativeMode = NO; self.loggedLayout = NO; self.lastNativeTitleProbe = 0; [self applyMode]; [self refresh]; }
 - (void)refresh {
+    [self lgRestoreStrictHidingIfNeeded];
     [self.failedIcons removeAllObjects];
     [self.iconQueue removeAllObjects];
     [self.pendingIcons removeAllObjects];
@@ -2872,6 +2949,38 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     return accepted;
 }
 
+- (void)lgRestoreStrictHidingIfNeeded {
+    NSUserDefaults *standard = NSUserDefaults.standardUserDefaults;
+    if (![standard boolForKey:LGRestoreStrictHidingKey]) return;
+    NSUserDefaults *group = LGAppGroupDefaults();
+    if (group) {
+        [group setBool:YES forKey:LGStrictHidingKey];
+        [group synchronize];
+    }
+    [standard setBool:NO forKey:LGRestoreStrictHidingKey];
+    [standard synchronize];
+    LGLog(@"Restored LCStrictHiding after hidden-app launch");
+}
+
+// LiveContainer's URL handler refuses hidden apps while 严格隐藏 is on (the guest
+// process cannot see the host's unlocked flag, so that check is unconditional). A
+// launch from the grid has just been authenticated by the user, so open the window
+// for this one launch and put it back a moment later.
+- (BOOL)lgPrepareHiddenLaunch:(LGEntry *)entry {
+    if (!entry.hidden) return NO;
+    NSUserDefaults *group = LGAppGroupDefaults();
+    if (!group || ![group boolForKey:LGStrictHidingKey]) return NO;
+    [group setBool:NO forKey:LGStrictHidingKey];
+    [group synchronize];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:LGRestoreStrictHidingKey];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    LGLog(@"Hidden app launch: LCStrictHiding temporarily off");
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{ [weakSelf lgRestoreStrictHidingIfNeeded]; });
+    return YES;
+}
+
 - (void)lgLaunchEntry:(LGEntry *)entry {
     // Never start a guest that is already running: the new scene makes
     // AppSceneViewController.setUpAppPresenter resolve an invalid pid and
@@ -2913,6 +3022,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     if (!url) return;
     LGLog([NSString stringWithFormat:@"Launching %@ via native URL (container=%@)",
            entry.folder, entry.container ?: @"(auto)"]);
+    BOOL strictHidingBypassed = [self lgPrepareHiddenLaunch:entry];
     __weak typeof(self) weakSelf = self;
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
         LGLog(success ? @"Native launch URL accepted" : @"Native launch URL rejected");
@@ -2921,6 +3031,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
         // guest (it relaunches LiveContainer through LSApplicationWorkspace), but it
         // bypasses container creation, so it stays a fallback only.
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (strictHidingBypassed) [weakSelf lgRestoreStrictHidingIfNeeded];
             if ([weakSelf lgLaunchViaHostAPI:entry]) return;
             [weakSelf showError:@"系统拒绝了启动请求。请改用原生列表，并查看 LCGridLayout.log。"];
         });
@@ -3623,9 +3734,37 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     return YES;
 }
 - (void)requestHiddenUnlock {
-    if (self.hiddenUnlocked || self.unlockContext || self.presentedViewController || !self.onAppsTab || self.nativeMode) return;
+    if (self.hiddenUnlocked || self.unlockContext || self.unlockingViaHost ||
+        self.presentedViewController || !self.onAppsTab || self.nativeMode) return;
     LGInteractionFeedback(self.view);
     LGLog(@"Hidden unlock requested");
+
+    // Prefer LiveContainer's own authenticator: besides the Face ID prompt it sets
+    // DataManager.model.isHiddenAppUnlocked, which is what the *native* list reads to
+    // show its hidden section. Using our own LAContext only unlocked the grid, so the
+    // native page stayed locked even after the user had authenticated here.
+    Class lcUtils = NSClassFromString(@"LCUtils");
+    SEL hostAuth = NSSelectorFromString(@"authenticateUserWithCompletionHandler:");
+    if (lcUtils && [lcUtils respondsToSelector:hostAuth]) {
+        self.unlockingViaHost = YES;
+        LGLog(@"Using LCUtils.authenticateUser for hidden unlock");
+        __weak typeof(self) weakSelf = self;
+        ((void (*)(id, SEL, id))objc_msgSend)(lcUtils, hostAuth, ^(BOOL success, NSError *authError) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                LGGridController *grid = weakSelf;
+                if (!grid) return;
+                grid.unlockingViaHost = NO;
+                if (success) {
+                    [grid setHiddenUnlocked:YES];
+                } else if (authError.code != LAErrorUserCancel && authError.code != LAErrorSystemCancel) {
+                    [grid showAlertTitle:@"解锁失败" message:authError.localizedDescription ?: @"认证未通过。"];
+                }
+            });
+        });
+        return;
+    }
+
+    // Older LiveContainer without that entry point: keep the local-only flow.
     LAContext *context = [LAContext new];
     NSError *error = nil;
     if (![context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&error]) {
@@ -3664,8 +3803,10 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 - (void)setHiddenUnlocked:(BOOL)unlocked {
     LGSessionHiddenUnlocked = unlocked;
     _hiddenUnlocked = unlocked;
+    BOOL hostSynced = NO;
+    if (unlocked) hostSynced = LGSyncHostHiddenUnlocked();
     [self refresh];
-    LGLog(@"Hidden apps unlocked for this session");
+    LGLog([NSString stringWithFormat:@"Hidden apps unlocked for this session (native list synced=%d)", hostSynced]);
 }
 
 #pragma mark - Host search suppression / navigation guard
