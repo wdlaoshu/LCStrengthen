@@ -1,10 +1,10 @@
 # LCStrengthen
 
-**给 LiveContainer 3.8.0+ 的增强插件**：把「我的应用」列表换成桌面式图标网格，同时把多任务侧边栏换成一个可拖动的贴边微珠 + 切换抽屉。
+**给 LiveContainer 3.8.0+ 的一体化宿主增强插件**：把「我的应用」列表换成桌面式图标网格，同时把多任务侧边栏换成一个可拖动的贴边微珠 + 切换抽屉。
 
 一个 dylib、一次签名、一套更新。改的是宿主自己的界面，**不改 IPA、不打包应用、不要求越狱**。
 
-下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.0.0**
+下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.0.1**
 
 ---
 
@@ -52,7 +52,7 @@ LCStrengthen 把这两块各自做成一个模块，编译进同一个 dylib：
 
 **背景与搜索**
 - 从系统相册选图（PHPicker，不需要相册权限），最长边压到 2200px 存成 JPEG，重启保留，可随时恢复默认底色
-- 顶部搜索框与 LC 原生搜索框双向同步：在原生页输入，网格跟着筛
+- 搜索框固定在标题下方，**常驻显示，不再随下拉出现、上滑收起**；与 LC 原生搜索框双向同步：在原生页输入，网格跟着筛
 
 **启动与回退**
 - 图标点击走 `livecontainer-launch?bundle-name=<文件夹名>`，加锁、JIT、容器选择仍由 LC 原生逻辑处理
@@ -100,7 +100,7 @@ LCStrengthen 把这两块各自做成一个模块，编译进同一个 dylib：
 
 要求：**LiveContainer 3.8.0+**、**iOS 16.0+**、arm64。
 
-1. Releases 下载 `LCStrengthen_v1.0.0.dylib`
+1. Releases 下载 `LCStrengthen_v<版本>.dylib`
 2. LC → **Tweaks** → 全局根目录 → **Import Tweak** 导入
 3. 点 Tweaks 页的**签名按钮**，用当前证书重签
 4. **Settings** 拉到最底部连点版本号 5 次 → **Developer Settings** → 打开 **Load Tweaks to LiveContainer Itself**
@@ -163,6 +163,11 @@ VERSION                   版本号（决定产物文件名）
 - ad hoc 签名无效，必须在 LC 内用当前证书重签
 
 ---
+
+## 变更记录
+
+- **1.0.1**：网格页的搜索框改为固定显示——启动即出现，任何时候都不再收起，列表区域始终为它留出一行高度。
+- **1.0.0**：首个合并版本，图标网格（LCGridLayout 1.2.2）+ 多任务切换器（LCSwitcher 1.4.11）。
 
 ## 版本规则
 
