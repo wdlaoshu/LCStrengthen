@@ -1,0 +1,187 @@
+name: Build dylib
+
+# dylib 只能在 macOS runner 上产出：本仓库在 Windows 上开发，没有 Xcode。
+#
+#   - push 到 main：只构建 + 上传 artifact，不发 Release
+#   - 手动 Run workflow：构建 + 可选创建 Release（默认开）
+#
+# runner 固定 macos-26-intel：macos-latest（arm64）在公开仓库排队十几分钟后会被
+# 系统放弃，Intel 镜像几秒内分配。交叉编译 iOS arm64 与宿主架构无关。
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "构建成功后创建 Release"
+        type: boolean
+        default: true
+      prerelease:
+        description: "测试版（tag 加 -betaN）。取消勾选＝正式版，直接用版本号"
+        type: boolean
+        default: false
+      note:
+        description: "附加到 Release 说明末尾（可选）"
+        type: string
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "scripts/**"
+      - "VERSION"
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 构建 + 校验
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 工具链自检
+        run: |
+          set -euo pipefail
+          echo "runner: $RUNNER_OS $(uname -m)"
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          xcodebuild -version
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "iPhoneOS SDK: $SDK"
+          test -d "$SDK" || { echo "::error::iPhoneOS SDK 缺失"; exit 1; }
+
+      - name: 读取版本
+        id: ver
+        run: |
+          set -euo pipefail
+          V="$(tr -d '[:space:]' < VERSION)"
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION 必须是 主.次.修订，实际 '$V'"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "dylib=LCStrengthen_v${V}.dylib" >> "$GITHUB_OUTPUT"
+          echo "构建目标：LCStrengthen_v${V}.dylib"
+
+      - name: 计算发布标记
+        id: rel
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          V="${{ steps.ver.outputs.version }}"
+          IS_BETA="${{ inputs.prerelease }}"
+          REFS="$(gh api --paginate "repos/${{ github.repository }}/git/matching-refs/tags/v${V}-beta" --jq '.[].ref' 2>/dev/null || true)"
+          LAST="$(printf '%s\n' "$REFS" | sed -E 's#.*-beta##' | grep -E '^[0-9]+$' | sort -n | tail -1 || true)"
+          BETA=$(( ${LAST:-0} + 1 ))
+          if [ "$IS_BETA" = "true" ]; then
+            PADDED="$(printf '%02d' "$BETA")"
+            LABEL="${V} beta${PADDED}"
+            TAG="v${V}-beta${PADDED}"
+          else
+            LABEL="${V}"
+            TAG="v${V}"
+          fi
+          {
+            echo "is_beta=$IS_BETA"
+            echo "label=$LABEL"
+            echo "tag=$TAG"
+            echo "title=LCStrengthen v${LABEL}"
+          } >> "$GITHUB_OUTPUT"
+          echo "本次标记：${TAG}"
+
+      - name: 构建 dylib
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build.sh
+          bash scripts/build.sh
+          ls -l dist/
+
+      - name: 复核产物
+        run: |
+          set -euo pipefail
+          F="dist/${{ steps.ver.outputs.dylib }}"
+          test -f "$F" || { echo "::error::未找到产物 $F"; exit 1; }
+          python3 scripts/verify_macho.py "$F"
+          shasum -a 256 "$F" | tee dist/SHA256SUMS.txt
+          echo "### 产物校验通过" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "commit: \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LCStrengthen_${{ steps.rel.outputs.tag }}_run${{ github.run_number }}
+          path: |
+            dist/${{ steps.ver.outputs.dylib }}
+            dist/SHA256SUMS.txt
+            logs/build.log
+          if-no-files-found: error
+
+      - name: 生成 Release 说明
+        if: github.event_name == 'workflow_dispatch' && inputs.create_release
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          COMMIT: ${{ github.sha }}
+          LABEL: ${{ steps.rel.outputs.label }}
+          IS_BETA: ${{ steps.rel.outputs.is_beta }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          set -euo pipefail
+          {
+            echo "# LCStrengthen v${LABEL}"
+            echo
+            echo "LiveContainer 宿主增强插件：图标网格 + 多任务切换器，一个 dylib。"
+            echo "**未签名产物**，需在 LiveContainer 内用当前证书重签后使用。"
+            echo
+            echo "## 安装"
+            echo
+            echo "1. LC → Tweaks → 全局根目录 → Import Tweak 导入 \`LCStrengthen_v${VERSION}.dylib\`"
+            echo "2. 点 Tweaks 页的签名按钮重签"
+            echo "3. Settings 底部连点版本号 5 次 → Developer Settings → 打开 Load Tweaks to LiveContainer Itself"
+            echo "4. 完全退出 LC 再打开"
+            echo
+            echo "> 从 LCGridLayout + LCSwitcher 升级：先把两个旧 dylib 都删掉，再装这一个。"
+            echo
+            echo "## 校验"
+            echo
+            echo '```'
+            echo "sha256sum LCStrengthen_v${VERSION}.dylib   # 见附件 SHA256SUMS.txt"
+            echo '```'
+            echo
+            echo "## 源码"
+            echo
+            echo "https://github.com/${GITHUB_REPOSITORY}/tree/${COMMIT}"
+            echo
+            echo "合并自 [LCGridLayout](https://github.com/Kan9e/LCGridLayout)（AGPL-3.0）与 [LCSwitcher](https://github.com/wdlaoshu/lcswitcher)（MIT），整体按 AGPL-3.0 分发；署名见 NOTICE.md。"
+            if [ -n "${NOTE}" ]; then
+              echo
+              echo "---"
+              echo
+              echo "${NOTE}"
+            fi
+          } > /tmp/notes.md
+          cat /tmp/notes.md
+
+      - name: 创建 Release
+        if: github.event_name == 'workflow_dispatch' && inputs.create_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.rel.outputs.tag }}
+          TITLE: ${{ steps.rel.outputs.title }}
+          IS_BETA: ${{ steps.rel.outputs.is_beta }}
+        run: |
+          set -euo pipefail
+          F="dist/${{ steps.ver.outputs.dylib }}"
+          FLAGS=""
+          if [ "$IS_BETA" = "true" ]; then FLAGS="--prerelease"; fi
+          gh release create "$TAG" "$F" dist/SHA256SUMS.txt \
+            --title "$TITLE" --notes-file /tmp/notes.md --target "${{ github.sha }}" \
+            ${FLAGS:+"$FLAGS"}
+          echo "Release: $TAG" >> "$GITHUB_STEP_SUMMARY"
