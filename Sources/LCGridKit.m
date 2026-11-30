@@ -1833,7 +1833,9 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     self.search.searchBarStyle = UISearchBarStyleMinimal;
     self.search.placeholder = @"搜索";
     self.search.delegate = self;
-    self.search.hidden = YES;   // revealed by pulling the grid down, like the host
+    // 固定显示：搜索框常驻在标题下方，不再随下拉/上滑显隐。
+    self.search.hidden = NO;
+    self.searchRevealed = YES;
     self.search.searchTextField.backgroundColor = UIColor.tertiarySystemFillColor;
     [self.panel addSubview:self.search];
     self.currentSpaceID = LGSessionSpaceID ?: LGHomeSpace;
@@ -2149,7 +2151,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     // +13 puts the title exactly on the host's 119.333; with the host's font copied
     // over, the old "2pt too low" reading no longer applies.
     CGFloat contentTop = top + 13 + titleHeight + 6;
-    self.search.hidden = !self.searchRevealed;
+    self.search.hidden = NO;
     // The host list keeps everything on one 16pt vertical line: large title, search
     // field and row content all start there. UISearchBar adds its own inset inside
     // that frame, and the value differs between iOS versions, so take the line from
@@ -2169,7 +2171,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
         if (hostX > 4 && hostX < 60) inset = hostX;
     }
     self.titleLabel.frame = CGRectMake(inset, top + 13, MAX(0, w - inset * 2), titleHeight);
-    CGFloat headerHeight = self.searchRevealed ? 48 : 0;
+    CGFloat headerHeight = 48;   // 搜索框常驻，始终为它留出高度
     CGFloat footerHeight = LGFooterHeight(self.footer.titleLabel.font.lineHeight);
     CGFloat footerGap = 14;
     CGRect frame = CGRectMake(0, contentTop + headerHeight, w,
@@ -2346,6 +2348,8 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 }
 
 - (void)setSearchRevealed:(BOOL)revealed animated:(BOOL)animated {
+    // 搜索框改成固定显示后，任何"收起"请求都直接忽略；保留方法是为了兼容旧调用点。
+    if (!revealed) return;
     if (self.searchRevealed == revealed) return;
     self.searchRevealed = revealed;
     self.searchToggleTime = CFAbsoluteTimeGetCurrent();
@@ -2390,9 +2394,8 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     CGFloat offset = scrollView.contentOffset.y + scrollView.adjustedContentInset.top;
     if (!self.searchRevealed && offset < -24) {
         [self setSearchRevealed:YES animated:YES];
-    } else if (self.searchRevealed && offset > 12 && !self.search.isFirstResponder && !self.search.text.length) {
-        [self setSearchRevealed:NO animated:YES];
     }
+    // 上滑不再收起搜索框：它现在是固定的一行。
 }
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
     if (scrollView == self.spacesPager) self.spaceTransitioning = NO;
