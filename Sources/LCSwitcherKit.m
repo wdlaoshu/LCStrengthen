@@ -1939,7 +1939,6 @@ static const NSInteger LCWheelNodeCount = 7;
     NSInteger count = (NSInteger)_items.count;
     if (count <= 0 || w <= 1.0 || h <= 1.0) return;
 
-    // 1.5.1 的弧形：圆心在画布右侧外，焦点在左侧
     _radius = 260.0;
     CGFloat centerX = 64.0 + _radius;
     CGFloat centerY = h * 0.46;
@@ -2188,12 +2187,6 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     ]];
 }
 
-@interface LCSwitcherDrawerView ()
-- (CGPoint)wheelCenterInSelf;
-- (void)applyWheelChrome:(BOOL)wheel;
-- (void)applyWheelControls:(BOOL)wheel;
-@end
-
 @implementation LCSwitcherDrawerView {
     UIView *_contentContainerView;
     UIVisualEffectView *_blurView;
@@ -2222,16 +2215,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     UIScrollView *_scrollView;
     UIStackView *_stackView;
     LCSwitcherWheelView *_wheelView;
-    UIView *_blurClipView;
-    UIView *_blurVMaskView;
-    CALayer *_blurRingMask;
-    UIView *_wheelGlowView;
-    UIView *_wheelBackdrop;
-    UIImageView *_arcMaskView;
-    CGSize _ringMaskSize;
-    CGPoint _ringMaskCenter;
-    CAGradientLayer *_blurHMask;
-    CAGradientLayer *_blurVMask;
+    CAGradientLayer *_blurMaskLayer;
     UIColor *_glassBaseColor;
     UIVisualEffectView *_dockBlurView;
     NSLayoutConstraint *_dockHeightConstraint;
@@ -2256,62 +2240,18 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     CGRect borderRect = CGRectInset(_contentContainerView.bounds, 0.5, 0.5);
     _borderMaskLayer.path = [UIBezierPath bezierPathWithRoundedRect:borderRect cornerRadius:31.5].CGPath;
     self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:32.0].CGPath;
-    _blurClipView.frame = _contentContainerView.bounds;
-    _blurVMaskView.frame = _blurClipView.bounds;
-    _blurHMask.frame = _blurClipView.bounds;
-    _blurVMask.frame = _blurVMaskView.bounds;
-
-    if (_wheelChrome) {
-        [self updateArcMaskImage];
-        _arcMaskView.frame = _blurClipView.bounds;
-        _blurClipView.maskView = _arcMaskView;
-        _blurClipView.layer.mask = nil;
-    } else {
-        _blurClipView.maskView = nil;
-    }
-
-    _contentContainerView.backgroundColor = _wheelChrome ? UIColor.clearColor : _glassBaseColor;
-    _contentContainerView.layer.cornerRadius = _wheelChrome ? 0.0 : 32.0;
-    _blurClipView.hidden = NO;
-    _wheelGlowView.hidden = YES;
-    _wheelBackdrop.hidden = !_wheelChrome;
-
-    if (_wheelChrome) {
-        CGPoint center = [self wheelCenterInSelf];
-        _wheelBackdrop.frame = self.bounds;
-        [_contentContainerView sendSubviewToBack:_wheelBackdrop];
-        CGFloat glowSize = 620.0;
-        _wheelGlowView.frame = CGRectMake(center.x - glowSize * 0.5,
-                                          center.y - glowSize * 0.5,
-                                          glowSize, glowSize);
-        if ([_wheelGlowView.layer.sublayers.firstObject isKindOfClass:[CAGradientLayer class]]) {
-            ((CAGradientLayer *)_wheelGlowView.layer.sublayers.firstObject).frame = _wheelGlowView.bounds;
-        }
-    }
-    if (_wheelChrome) {
-        // 用 transform 把底部 Dock 挪到右侧竖排位置：Auto Layout 只改 center/bounds，
-        // 不会覆盖 transform，所以每次布局重算一次位移即可。
-        [_bottomDockContainer.superview layoutIfNeeded];
-        CGRect dockRect = [self convertRect:_bottomDockContainer.bounds fromView:_bottomDockContainer];
-        CGFloat targetCenterY = CGRectGetHeight(self.bounds) * 0.46;
-        CGFloat targetRight = CGRectGetWidth(self.bounds) - 10.0;
-        CGFloat dx = targetRight - CGRectGetMaxX(dockRect);
-        CGFloat dy = targetCenterY - CGRectGetMidY(dockRect);
-        _bottomDockContainer.transform = CGAffineTransformMakeTranslation(dx, dy);
-    } else {
-        _bottomDockContainer.transform = CGAffineTransformIdentity;
-    }
-
+    _blurMaskLayer.frame = _blurView.bounds;
     CGFloat wheelHeight;
     if (_wheelChrome) {
         // 贴边轮盘：竖向功能栏约 208pt，上面都留给轮盘
-        wheelHeight = MAX(200.0, CGRectGetHeight(self.bounds) - 244.0);
+        wheelHeight = MAX(220.0, CGRectGetHeight(self.bounds) - 226.0);
     } else {
         CGFloat controlsTop = _controlsPanel.frame.origin.y > 40.0 ? _controlsPanel.frame.origin.y : CGRectGetHeight(self.bounds) - 88.0;
         wheelHeight = MAX(120.0, controlsTop - 14.0);
     }
-    CGFloat wheelWidth = MAX(0.0, CGRectGetWidth(self.bounds) - 8.0);
-    _wheelView.frame = CGRectMake(4.0, 6.0, wheelWidth, wheelHeight);
+    _wheelView.frame = CGRectMake(4.0, 6.0,
+                                  MAX(0.0, CGRectGetWidth(self.bounds) - 8.0),
+                                  wheelHeight);
     [CATransaction commit];
 }
 
@@ -2348,46 +2288,17 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [_contentContainerView addSubview:_blurView];
 
-    // 贴边轮盘用：左右 + 上下双向渐隐的模糊带。外层做横向淡出（左边缘不再有硬线），
-    // 内层做纵向淡出（上下各留 26%，比之前更柔）。
-    _blurClipView = [[UIView alloc] initWithFrame:_contentContainerView.bounds];
-    _blurClipView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _blurClipView.userInteractionEnabled = NO;
-    [_contentContainerView addSubview:_blurClipView];
-    [_blurView removeFromSuperview];
-
-    _blurVMaskView = [[UIView alloc] initWithFrame:_blurClipView.bounds];
-    _blurVMaskView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _blurVMaskView.userInteractionEnabled = NO;
-    [_blurClipView addSubview:_blurVMaskView];
-
-    _blurView.frame = _blurVMaskView.bounds;
-    _blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [_blurVMaskView addSubview:_blurView];
-
-    _blurHMask = [CAGradientLayer layer];
-    _blurHMask.colors = @[
-        (__bridge id)[UIColor clearColor].CGColor,
-        (__bridge id)[UIColor blackColor].CGColor,
-        (__bridge id)[UIColor blackColor].CGColor
-    ];
-    _blurHMask.locations = @[@0.0, @0.82, @1.0];
-    _blurHMask.startPoint = CGPointMake(0.0, 0.5);
-    _blurHMask.endPoint = CGPointMake(1.0, 0.5);
-
-    _blurRingMask = [CALayer layer];
-    _blurRingMask.contentsGravity = kCAGravityResize;
-
-    _blurVMask = [CAGradientLayer layer];
-    _blurVMask.colors = @[
-        (__bridge id)[UIColor clearColor].CGColor,
+    // 贴边轮盘用：上下渐隐的模糊带，而不是一块方形玻璃
+    _blurMaskLayer = [CAGradientLayer layer];
+    _blurMaskLayer.type = kCAGradientLayerRadial;
+    _blurMaskLayer.colors = @[
         (__bridge id)[UIColor blackColor].CGColor,
         (__bridge id)[UIColor blackColor].CGColor,
         (__bridge id)[UIColor clearColor].CGColor
     ];
-    _blurVMask.locations = @[@0.0, @0.30, @0.70, @1.0];
-    _blurVMask.startPoint = CGPointMake(0.5, 0.0);
-    _blurVMask.endPoint = CGPointMake(0.5, 1.0);
+    _blurMaskLayer.locations = @[@0.0, @0.58, @1.0];
+    _blurMaskLayer.startPoint = CGPointMake(0.62, 0.5);
+    _blurMaskLayer.endPoint = CGPointMake(1.16, 0.5);
 
     // Liquid Glass 顶部斜向漫反射高光层
     _glassSheenLayer = [CAGradientLayer layer];
@@ -2409,34 +2320,6 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _scrollView.alwaysBounceVertical = YES;
     _scrollView.contentInset = UIEdgeInsetsMake(14.0, 0.0, 76.0, 0.0);
     [_contentContainerView addSubview:_scrollView];
-
-    _arcMaskView = [[UIImageView alloc] initWithFrame:CGRectZero];
-    _arcMaskView.contentMode = UIViewContentModeScaleToFill;
-    _arcMaskView.userInteractionEnabled = NO;
-
-    _wheelBackdrop = [[UIView alloc] initWithFrame:CGRectZero];
-    _wheelBackdrop.backgroundColor = UIColor.clearColor;
-    _wheelBackdrop.hidden = YES;
-    UITapGestureRecognizer *backdropTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleWheelBackdropTap)];
-    [_wheelBackdrop addGestureRecognizer:backdropTap];
-    [_contentContainerView addSubview:_wheelBackdrop];
-
-    _wheelGlowView = [[UIView alloc] initWithFrame:CGRectZero];
-    _wheelGlowView.userInteractionEnabled = NO;
-    _wheelGlowView.hidden = YES;
-    CAGradientLayer *glow = [CAGradientLayer layer];
-    glow.type = kCAGradientLayerRadial;
-    glow.colors = @[
-        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.42].CGColor,
-        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.30].CGColor,
-        (__bridge id)[UIColor clearColor].CGColor
-    ];
-    glow.locations = @[@0.0, @0.55, @1.0];
-    glow.startPoint = CGPointMake(0.5, 0.5);
-    glow.endPoint = CGPointMake(1.0, 0.5);
-    [_wheelGlowView.layer addSublayer:glow];
-    _wheelGlowView.tag = 8801;
-    [_contentContainerView addSubview:_wheelGlowView];
 
     _wheelView = [[LCSwitcherWheelView alloc] initWithFrame:CGRectZero];
     _wheelView.hidden = YES;
@@ -2860,111 +2743,14 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _pipActionTitleLabel.text = active ? @"退出画中画" : @"画中画";
 }
 
-// 环形遮罩用径向渐变图：内圈 230pt 起、260pt 最实、372pt 完全淡出，
-// 这样模糊只贴着轮盘一圈，且没有硬边。
-- (void)updateArcMaskImage {
-    CGSize size = _blurClipView.bounds.size;
-    if (size.width < 2.0 || size.height < 2.0) return;
-    CGPoint center = [self wheelCenterInSelf];
-    if (CGSizeEqualToSize(size, _ringMaskSize) && CGPointEqualToPoint(center, _ringMaskCenter) &&
-        _arcMaskView.image) {
-        return;
-    }
-    _ringMaskSize = size;
-    _ringMaskCenter = center;
-
-    CGFloat inner = 206.0;
-    CGFloat outer = 360.0;
-    CGFloat sweep = 1.12;
-    UIBezierPath *band = [UIBezierPath bezierPath];
-    [band addArcWithCenter:center radius:outer startAngle:M_PI - sweep endAngle:M_PI + sweep clockwise:YES];
-    [band addArcWithCenter:center radius:inner startAngle:M_PI + sweep endAngle:M_PI - sweep clockwise:NO];
-    [band closePath];
-
-    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-    format.opaque = NO;
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
-    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        CGContextRef cg = context.CGContext;
-        CGContextSaveGState(cg);
-        [band addClip];
-        CGFloat locations[5] = { 0.0, inner / outer, (inner + 34.0) / outer, 0.88, 1.0 };
-        NSArray *colors = @[
-            (__bridge id)[UIColor clearColor].CGColor,
-            (__bridge id)[UIColor clearColor].CGColor,
-            (__bridge id)[UIColor colorWithWhite:0 alpha:0.96].CGColor,
-            (__bridge id)[UIColor colorWithWhite:0 alpha:0.90].CGColor,
-            (__bridge id)[UIColor clearColor].CGColor,
-        ];
-        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-        CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, locations);
-        if (gradient) {
-            CGContextDrawRadialGradient(cg, gradient, center, 0.0, center, outer, 0);
-            CGGradientRelease(gradient);
-        }
-        CGColorSpaceRelease(space);
-        CGContextRestoreGState(cg);
-    }];
-    _arcMaskView.image = image;
-}
-
-- (void)updateBlurRingMask {
-    CGSize size = _blurClipView.bounds.size;
-    if (size.width < 2.0 || size.height < 2.0) return;
-    CGPoint center = [self wheelCenterInSelf];
-    if (CGSizeEqualToSize(size, _ringMaskSize) && CGPointEqualToPoint(center, _ringMaskCenter) &&
-        _blurRingMask.contents) {
-        return;
-    }
-    _ringMaskSize = size;
-    _ringMaskCenter = center;
-    CGFloat inner = 230.0;
-    CGFloat outer = 372.0;
-
-    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-    format.opaque = NO;
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
-    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        CGContextRef cg = context.CGContext;
-        CGFloat locations[5] = { 0.0, (inner - 24.0) / outer, inner / outer, 0.90, 1.0 };
-        NSArray *colors = @[
-            (__bridge id)[UIColor clearColor].CGColor,
-            (__bridge id)[UIColor clearColor].CGColor,
-            (__bridge id)[UIColor colorWithWhite:0 alpha:0.92].CGColor,
-            (__bridge id)[UIColor colorWithWhite:0 alpha:0.88].CGColor,
-            (__bridge id)[UIColor clearColor].CGColor,
-        ];
-        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-        CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, locations);
-        if (gradient) {
-            CGContextDrawRadialGradient(cg, gradient, center, 0.0, center, outer, 0);
-            CGGradientRelease(gradient);
-        }
-        CGColorSpaceRelease(space);
-    }];
-    _blurRingMask.frame = _blurClipView.bounds;
-    _blurRingMask.contents = (id)image.CGImage;
-    _blurRingMask.contentsScale = image.scale;
-}
-
-- (CGPoint)wheelCenterInSelf {
-    CGRect frame = _wheelView.frame;
-    return CGPointMake(CGRectGetMinX(frame) + 64.0 + 260.0,
-                       CGRectGetMinY(frame) + CGRectGetHeight(frame) * 0.46);
-}
-
 - (void)applyWheelChrome:(BOOL)wheel {
+    if (_wheelChrome == wheel) return;
     _wheelChrome = wheel;
     _contentContainerView.layer.cornerRadius = wheel ? 0.0 : 32.0;
     _contentContainerView.backgroundColor = wheel ? UIColor.clearColor : _glassBaseColor;
     self.layer.shadowOpacity = wheel ? 0.0 : 0.42;
     _borderGradientLayer.hidden = wheel;
-    _blurView.hidden = NO;
-    _blurClipView.hidden = NO;
-    // 轮盘模式不再用毛玻璃：改用独立的径向渐变光晕，避免遮罩错位和残留
-    _blurClipView.hidden = NO;
-    _blurVMaskView.layer.mask = nil;
-    _wheelGlowView.hidden = YES;
+    _blurView.layer.mask = wheel ? _blurMaskLayer : nil;
 }
 
 - (void)applyWheelControls:(BOOL)wheel {
@@ -2976,8 +2762,8 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         _bottomButtonsStack.alignment = UIStackViewAlignmentTrailing;
         _bottomButtonsStack.distribution = UIStackViewDistributionFill;
         _bottomButtonsStack.spacing = 8.0;
-        _dockHeightConstraint.constant = 5.0 * 44.0 + 4.0 * 8.0;
-        _pipActionButton.hidden = NO;
+        _dockHeightConstraint.constant = 4.0 * 46.0 + 3.0 * 8.0;
+        _pipActionButton.hidden = YES;
         _rotateActionButton.hidden = YES;
     } else {
         _bottomDockContainer.backgroundColor = [UIColor colorWithRed:0.07 green:0.08 blue:0.12 alpha:0.62];
@@ -2992,10 +2778,6 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         _rotateActionButton.hidden = NO;
     }
     [self setNeedsLayout];
-}
-
-- (void)handleWheelBackdropTap {
-    if (self.onClose) self.onClose();
 }
 
 - (void)handleScaleLongPress:(UILongPressGestureRecognizer *)gesture {
