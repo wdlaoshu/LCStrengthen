@@ -372,7 +372,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
             ]];
         } else {
             cell.textLabel.text = @"常驻显示";
-            cell.detailTextLabel.text = @"关闭后闲置 3 秒会半隐";
+            cell.detailTextLabel.text = @"没有运行中的应用时也显示微珠";
             UISwitch *sw = [[UISwitch alloc] init];
             sw.on = _beadAlwaysVisible;
             [sw addTarget:self action:@selector(handleBeadAlwaysVisibleChanged:) forControlEvents:UIControlEventValueChanged];
@@ -1029,7 +1029,12 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     self.beadView.hidden = isEdge;
     _edgeSwipeView.hidden = !isEdge;
     if (!self.isDrawerOpen && !isEdge) {
-        self.beadView.alpha = _sharedBeadAlwaysVisible ? 1.0 : _sharedCollapsedOpacity;
+        self.beadView.alpha = _sharedCollapsedOpacity;
+    }
+    if (_sharedBeadAlwaysVisible) {
+        // 从“关闭”切到“打开”时，覆盖层可能刚被收起；这里立刻把它放回前台。
+        if (self.view.window) self.view.window.hidden = NO;
+        if (self.view.superview) self.view.superview.hidden = NO;
     }
     CGSize canvasSize = (self.view.bounds.size.width > 0 && self.view.bounds.size.height > 0) ? self.view.bounds.size : [UIScreen mainScreen].bounds.size;
     [self updateLayoutForCanvasSize:canvasSize];
@@ -1554,10 +1559,6 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     [_inactivityTimer invalidate];
     _inactivityTimer = nil;
 
-    if (_sharedBeadAlwaysVisible) {
-        if (!self.isDrawerOpen) self.beadView.alpha = 1.0;
-        return;
-    }
 
     if (!self.isDrawerOpen) {
         [UIView animateWithDuration:0.2 animations:^{
@@ -2843,11 +2844,17 @@ static void LCActivateMultitaskHostSwitcherIfNeeded(BOOL active) {
         if (mgr.overlayController.isDrawerOpen) {
             [mgr.overlayController setDrawerOpen:NO animated:NO];
         }
-        if (mgr.hostOverlayView) {
-            mgr.hostOverlayView.hidden = YES;
-        }
-        if (mgr.overlayWindow) {
-            mgr.overlayWindow.hidden = YES;
+        if (LCSharedBeadAlwaysVisible()) {
+            // 常驻显示：没有运行中的应用时也把微珠留在 LC 主页上。
+            [LCSwitcher setupIfNeeded];
+            [mgr ensureWindowAttached];
+        } else {
+            if (mgr.hostOverlayView) {
+                mgr.hostOverlayView.hidden = YES;
+            }
+            if (mgr.overlayWindow) {
+                mgr.overlayWindow.hidden = YES;
+            }
         }
     }
 }
