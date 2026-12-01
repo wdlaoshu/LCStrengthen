@@ -1865,6 +1865,17 @@ static void LCApplyScreenScaleNow(void) {
     return self;
 }
 
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = CGRectGetWidth(self.contentView.bounds);
+    CGFloat iconSide = 56.0;
+    CGFloat iconX = floor((width - iconSide) * 0.5);
+    self.blur.frame = CGRectMake(iconX - 8.0, 0.0, iconSide + 16.0, iconSide + 16.0);
+    self.icon.frame = CGRectMake(iconX, 8.0, iconSide, iconSide);
+    self.dot.frame = CGRectMake(iconX + iconSide - 5.0, 56.0, 9.0, 9.0);
+    self.label.frame = CGRectMake(0.0, 76.0, width, 28.0);
+}
+
 - (void)configureWithItem:(LCWheelItem *)item focused:(BOOL)focused {
     UIImage *image = item.app.icon ?: [UIImage systemImageNamed:@"app.fill"];
     if (self.icon.image != image) self.icon.image = image;
@@ -1944,6 +1955,7 @@ static const CGFloat LCWheelSpacing = 6.0;
         _layout.itemSize = CGSizeMake(LCWheelItemWidth, LCWheelItemHeight);
         _layout.minimumLineSpacing = LCWheelSpacing;
         _layout.minimumInteritemSpacing = 0;
+        _layout.estimatedItemSize = CGSizeZero;
 
         _collection = [[UICollectionView alloc] initWithFrame:self.bounds collectionViewLayout:_layout];
         _collection.backgroundColor = UIColor.clearColor;
@@ -1970,6 +1982,12 @@ static const CGFloat LCWheelSpacing = 6.0;
 - (void)layoutSubviews {
     [super layoutSubviews];
     _collection.frame = self.bounds;
+    // 单列：cell 宽度跟画布一致，避免流式布局排成两列
+    CGFloat canvasWidth = MAX(LCWheelItemWidth, CGRectGetWidth(self.bounds));
+    if (fabs(_layout.itemSize.width - canvasWidth) > 0.5) {
+        _layout.itemSize = CGSizeMake(canvasWidth, LCWheelItemHeight);
+        [_layout invalidateLayout];
+    }
     CGFloat centerInset = MAX(0.0, (CGRectGetHeight(self.bounds) - LCWheelItemHeight) * 0.5);
     UIEdgeInsets inset = UIEdgeInsetsMake(centerInset, 0, centerInset, 0);
     if (!UIEdgeInsetsEqualToEdgeInsets(inset, _layout.sectionInset)) {
