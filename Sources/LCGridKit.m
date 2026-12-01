@@ -34,6 +34,14 @@ static NSString *const LGTitleX = @"LCGridLayout.titleX";
 static NSString *const LGTitleFont = @"LCGridLayout.titleFont";
 static NSString *const LGIconScale = @"LCGridLayout.iconScale";
 static NSString *const LGAppearance = @"LCGridLayout.appearance";
+static NSString *const LGDimAlpha = @"LCStrengthen.dimAlpha";
+
+// 背景压暗强度：0 表示不压暗，0.6 已经很重；默认沿用旧的 35%。
+static CGFloat LGDimAlphaValue(void) {
+    id value = [NSUserDefaults.standardUserDefaults objectForKey:LGDimAlpha];
+    if (![value isKindOfClass:NSNumber.class]) return 0.35;
+    return fmin(0.6, fmax(0.0, [value doubleValue]));
+}
 static NSString *const LGCustomizations = @"LCGridLayout.customizations";
 static CFTimeInterval LGStartTime;
 // Mode is shared by rebuilt overlays, but never restored across process launches.
@@ -1558,18 +1566,28 @@ static UIView *LGRunningLight(CGFloat size) {
         _icon.clipsToBounds = YES;
         _icon.layer.cornerCurve = kCACornerCurveContinuous;
         _label = [UILabel new];
-        _label.font = [UIFont systemFontOfSize:12];
+        // 跟随系统字号：之前写死 12pt，设置里放大字号后只有设置页变大，格子不动。
+        _label.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption2]
+                       scaledFontForFont:[UIFont systemFontOfSize:12]];
+        _label.adjustsFontForContentSizeCategory = YES;
         _label.textColor = UIColor.labelColor;
         _label.textAlignment = NSTextAlignmentCenter;
         _label.lineBreakMode = NSLineBreakByTruncatingTail;
         _lock = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"lock.fill"]];
         _lock.contentMode = UIViewContentModeCenter;
-        _lock.tintColor = UIColor.whiteColor;
-        _lock.backgroundColor = [UIColor colorWithWhite:0 alpha:0.62];
-        _lock.layer.cornerRadius = 9;
+        // 浅色下白图标 + 62% 黑底像补丁：反过来用“底色跟随系统、图标取标签色”。
+        _lock.tintColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+            return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? UIColor.whiteColor : UIColor.labelColor;
+        }];
+        _lock.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+            return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+                ? [UIColor colorWithWhite:0 alpha:0.62]
+                : [UIColor colorWithWhite:1 alpha:0.86];
+        }];
+        _lock.layer.cornerRadius = 8;
         _lock.clipsToBounds = YES;
         _lock.hidden = YES;
-        _runningLight = LGRunningLight(12);
+        _runningLight = LGRunningLight(10);
         _runningLight.hidden = YES;
         _closeBadge = [UIButton buttonWithType:UIButtonTypeCustom];
         [_closeBadge setImage:LGCloseBadgeImage(19) forState:UIControlStateNormal];
@@ -1584,6 +1602,7 @@ static UIView *LGRunningLight(CGFloat size) {
         self.contentView.backgroundColor = UIColor.clearColor;
         self.isAccessibilityElement = YES;
         self.accessibilityTraits = UIAccessibilityTraitButton;
+        self.accessibilityHint = @"双击打开，长按显示更多操作";
     }
     return self;
 }
@@ -1597,21 +1616,32 @@ static UIView *LGRunningLight(CGFloat size) {
                              [NSUserDefaults.standardUserDefaults doubleForKey:LGIconScale]);
     _icon.frame = CGRectMake((self.bounds.size.width-size)/2, 6, size, size);
     _icon.layer.cornerRadius = size * 0.2237;
-    _lock.frame = CGRectMake(CGRectGetMaxX(_icon.frame)-19, CGRectGetMaxY(_icon.frame)-19, 18, 18);
+    _lock.frame = CGRectMake(CGRectGetMaxX(_icon.frame)-17, CGRectGetMaxY(_icon.frame)-17, 16, 16);
     // Running light hugs the icon's bottom-right; the close X sits on the top-right so
     // the two never overlap.
-    CGFloat lightSize = 12;
+    CGFloat lightSize = 10;
     _runningLight.frame = CGRectMake(CGRectGetMaxX(_icon.frame)-lightSize-1,
                                      CGRectGetMaxY(_icon.frame)-lightSize-1, lightSize, lightSize);
     CGFloat badgeSize = 24;
     _closeBadge.frame = CGRectMake(CGRectGetMaxX(_icon.frame)-badgeSize+4,
                                    CGRectGetMinY(_icon.frame)-5, badgeSize, badgeSize);
-    _label.frame = CGRectMake(1, size+11, self.bounds.size.width-2, 18);
+    CGFloat labelHeight = ceil(_label.font.lineHeight);
+    _label.frame = CGRectMake(1, size + 9, self.bounds.size.width - 2, labelHeight);
     _label.hidden = !self.showName;
 }
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
-    self.contentView.alpha = highlighted ? 0.55 : 1;
+    if (UIAccessibilityIsReduceMotionEnabled()) {
+        self.contentView.alpha = highlighted ? 0.55 : 1;
+        return;
+    }
+    [UIView animateWithDuration:highlighted ? 0.12 : 0.24
+                          delay:0
+                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        self.contentView.alpha = highlighted ? 0.75 : 1;
+        self.contentView.transform = highlighted ? CGAffineTransformMakeScale(0.96, 0.96) : CGAffineTransformIdentity;
+    } completion:nil];
 }
 - (void)setRunning:(BOOL)running closable:(BOOL)closable {
     self.runningLight.hidden = !running;
@@ -1620,6 +1650,8 @@ static UIView *LGRunningLight(CGFloat size) {
 }
 - (void)prepareForReuse {
     [super prepareForReuse];
+    self.contentView.transform = CGAffineTransformIdentity;
+    self.contentView.alpha = 1;
     self.runningLight.hidden = YES;
     self.closeBadge.hidden = YES;
     self.onClose = nil;
@@ -1667,6 +1699,8 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     LGSheetActionIconScale,
     LGSheetActionAppearance,
     LGSheetActionCheckUpdate,
+    LGSheetActionDimAlpha,
+    LGSheetActionResetSettings,
 };
 
 // Grouped card layout instead of a tall action sheet: every setting is one row
@@ -1683,8 +1717,10 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 @property(nonatomic) BOOL compactTop;
 @property(nonatomic) BOOL hasBackground;
 @property(nonatomic) CGFloat iconScale;
+@property(nonatomic) CGFloat dimAlpha;
 @property(nonatomic) UIUserInterfaceStyle appearance;
 @property(nonatomic, strong) UILabel *iconScaleLabel;
+@property(nonatomic, strong) UILabel *dimAlphaLabel;
 @property(nonatomic, strong) UILabel *hapticStatus;
 // Native list mode shows a trimmed sheet: grid settings are meaningless while the
 // grid is not on screen, only the switch back matters.
@@ -1707,7 +1743,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 - (void)dismissPanelWithCompletion:(void (^)(void))completion;
 @end
 
-@interface LGGridController : UIViewController <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UISearchBarDelegate, PHPickerViewControllerDelegate, UIGestureRecognizerDelegate>
+@interface LGGridController : UIViewController <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UITextFieldDelegate, PHPickerViewControllerDelegate, UIGestureRecognizerDelegate>
 @property(nonatomic, strong) UIView *panel;
 @property(nonatomic, strong) UIImageView *backgroundView;
 @property(nonatomic, strong) UIView *dimView;
@@ -1734,7 +1770,8 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 @property(nonatomic) BOOL spaceTransitioning;
 @property(nonatomic) CFTimeInterval lastDragTick;
 @property(nonatomic, strong) id inactiveObserver;
-@property(nonatomic, strong) UISearchBar *search;
+@property(nonatomic, strong) UISearchTextField *search;
+@property(nonatomic, strong) UIButton *searchCancelButton;
 // The host draws "App" as a large title inside its navigation bar, which sits above
 // our overlay. In grid mode that bar is covered, so the title is reproduced here with
 // the same font and inset to keep the page visually identical.
@@ -1877,7 +1914,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     self.backgroundView.hidden = YES;
     [self.panel addSubview:self.backgroundView];
     self.dimView = [UIView new];
-    self.dimView.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    self.dimView.backgroundColor = [UIColor colorWithWhite:0 alpha:LGDimAlphaValue()];
     self.dimView.userInteractionEnabled = NO;
     self.dimView.hidden = YES;
     [self.panel addSubview:self.dimView];
@@ -1905,15 +1942,27 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     }
     self.titleLabel.textColor = UIColor.labelColor;
     [self.panel addSubview:self.titleLabel];
-    self.search = [UISearchBar new];
-    self.search.searchBarStyle = UISearchBarStyleMinimal;
+    // UISearchBar 自带一圈内边距，和标题的 16pt 起始线对不齐（之前靠 barX=8 硬凑）。
+    // 换成 UISearchTextField 自己控布局，顺便带上“取消”按钮。
+    self.search = [UISearchTextField new];
     self.search.placeholder = @"搜索";
+    self.search.returnKeyType = UIReturnKeySearch;
+    self.search.clearButtonMode = UITextFieldViewModeWhileEditing;
+    self.search.backgroundColor = UIColor.tertiarySystemFillColor;
+    self.search.layer.cornerRadius = 10;
+    self.search.layer.cornerCurve = kCACornerCurveContinuous;
     self.search.delegate = self;
+    [self.search addTarget:self action:@selector(searchEditingChanged:) forControlEvents:UIControlEventEditingChanged];
     // 固定显示：搜索框常驻在标题下方，不再随下拉/上滑显隐。
     self.search.hidden = NO;
     self.searchRevealed = YES;
-    self.search.searchTextField.backgroundColor = UIColor.tertiarySystemFillColor;
     [self.panel addSubview:self.search];
+    self.searchCancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.searchCancelButton setTitle:@"取消" forState:UIControlStateNormal];
+    self.searchCancelButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    self.searchCancelButton.hidden = YES;
+    [self.searchCancelButton addTarget:self action:@selector(searchCancelTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.panel addSubview:self.searchCancelButton];
     self.currentSpaceID = LGSessionSpaceID ?: LGHomeSpace;
     self.spaceCollections = [NSMutableDictionary new];
     self.loadedSpaces = [NSMutableSet new];
@@ -1955,6 +2004,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     self.footer.titleLabel.adjustsFontForContentSizeCategory = YES;
     [self.footer setTitleColor:UIColor.secondaryLabelColor forState:UIControlStateNormal];
     [self.footer addTarget:self action:@selector(footerTapped:) forControlEvents:UIControlEventTouchUpInside];
+    self.footer.accessibilityLabel = @"应用数量";
     self.footer.accessibilityHint = @"连续点三次解锁隐藏应用";
     self.footer.accessibilityCustomActions = @[[[UIAccessibilityCustomAction alloc] initWithName:@"解锁隐藏应用" target:self selector:@selector(accessibilityUnlockHiddenApps:)]];
     [self.panel addSubview:self.footer];
@@ -2233,7 +2283,14 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     // that frame, and the value differs between iOS versions, so take the line from
     // the text field itself instead of hard-coding what that inset is.
     CGFloat barX = 8;
-    self.search.frame = CGRectMake(barX, contentTop, MAX(0, w - barX * 2), 48);
+    BOOL editing = self.search.isFirstResponder;
+    CGFloat cancelWidth = editing ? 56 : 0;
+    self.searchCancelButton.hidden = !editing;
+    self.search.frame = CGRectMake(barX, contentTop + 4,
+                                   MAX(0, w - barX * 2 - cancelWidth), 40);
+    if (editing) {
+        self.searchCancelButton.frame = CGRectMake(w - barX - 52, contentTop + 4, 52, 40);
+    }
     // The title follows the host's own large title, which is the only value guaranteed
     // to match. The search field is NOT the anchor: on iOS 26 the host title sits at
     // 20pt while its search text starts at 16pt, so deriving the title x from the
@@ -2437,8 +2494,13 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
                                   safe:self.view.safeAreaInsets];
     };
     if (animated) {
-        [UIView animateWithDuration:0.22 delay:0 options:UIViewAnimationOptionCurveEaseOut
-                         animations:changes completion:nil];
+        if (UIAccessibilityIsReduceMotionEnabled()) {
+            [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionCurveEaseOut
+                             animations:changes completion:nil];
+        } else {
+            [UIView animateWithDuration:0.22 delay:0 options:UIViewAnimationOptionCurveEaseOut
+                             animations:changes completion:nil];
+        }
     } else {
         changes();
     }
@@ -2593,8 +2655,19 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     NSString *counter = [NSString localizedStringWithFormat:fmt, (long long)self.filtered.count];
     [self.footer setTitle:counter forState:UIControlStateNormal];
 }
-- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText { [self filter]; }
-- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar { [searchBar resignFirstResponder]; }
+- (void)searchEditingChanged:(UITextField *)field { [self filter]; }
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [textField resignFirstResponder];
+    return YES;
+}
+- (void)textFieldDidBeginEditing:(UITextField *)textField { [self.view setNeedsLayout]; }
+- (void)textFieldDidEndEditing:(UITextField *)textField { [self.view setNeedsLayout]; }
+- (void)searchCancelTapped {
+    self.search.text = @"";
+    [self.search resignFirstResponder];
+    [self filter];
+    [self.view setNeedsLayout];
+}
 - (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
     return [self.loadedSpaces containsObject:collectionView.accessibilityIdentifier] ? [self entriesForCollection:collectionView].count : 0;
 }
@@ -2626,7 +2699,11 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     CGFloat width = floor(MAX(0, collectionView.bounds.size.width - 32) / columns);
     CGFloat side = LGIconSide(width, self.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad,
                              [NSUserDefaults.standardUserDefaults doubleForKey:LGIconScale]);
-    return CGSizeMake(width, side + ([NSUserDefaults.standardUserDefaults boolForKey:LGNames] ? 32 : 14));
+    BOOL showsNames = [NSUserDefaults.standardUserDefaults boolForKey:LGNames];
+    UIFont *labelFont = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption2]
+                         scaledFontForFont:[UIFont systemFontOfSize:12]];
+    CGFloat labelHeight = ceil(labelFont.lineHeight);
+    return CGSizeMake(width, side + (showsNames ? 9 + labelHeight + 4 : 10));
 }
 - (UIUserInterfaceStyle)iconStyle {
     UIWindow *window = self.viewIfLoaded.window;
@@ -2782,6 +2859,11 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     if (state == LGEntryStateDamaged || (state == LGEntryStateHidden && !self.hiddenUnlocked)) {
         [self refresh];
         return;
+    }
+    // 轻触感：之前只有透明度变化，点图标几乎没有“按下去了”的反馈。
+    if (!UIAccessibilityIsReduceMotionEnabled()) {
+        UIImpactFeedbackGenerator *tap = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [tap impactOccurred];
     }
     if (entry.container.length > 0 && ![self lgContainerExists:entry]) {
         // LiveContainer's own list fails on this app too ("未能打开文件…"): the
@@ -3999,6 +4081,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     sheet.compactTop = [NSUserDefaults.standardUserDefaults boolForKey:LGCompactTop];
     sheet.hasBackground = self.backgroundView.image != nil;
     sheet.iconScale = LGClampedIconScale([NSUserDefaults.standardUserDefaults doubleForKey:LGIconScale]);
+    sheet.dimAlpha = LGDimAlphaValue();
     sheet.appearance = LGPreferredAppearance();
     sheet.overrideUserInterfaceStyle = self.overrideUserInterfaceStyle;
     __weak typeof(self) weakSelf = self;
@@ -4024,6 +4107,25 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
             [NSUserDefaults.standardUserDefaults setInteger:(NSInteger)value forKey:LGAppearance];
             [self applyAppearance];
             break;
+        case LGSheetActionDimAlpha: {
+            CGFloat alpha = fmin(0.6, fmax(0.0, value));
+            [NSUserDefaults.standardUserDefaults setDouble:alpha forKey:LGDimAlpha];
+            self.dimView.backgroundColor = [UIColor colorWithWhite:0 alpha:alpha];
+            break;
+        }
+        case LGSheetActionResetSettings: {
+            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+            for (NSString *key in @[LGColumns, LGNames, LGCompactTop, LGIconScale,
+                                    LGAppearance, LGDimAlpha, LGTitleX, LGTitleFont]) {
+                [defaults removeObjectForKey:key];
+            }
+            [defaults synchronize];
+            self.dimView.backgroundColor = [UIColor colorWithWhite:0 alpha:LGDimAlphaValue()];
+            [self applyAppearance];
+            [self updateIconLayout];
+            [self refresh];
+            break;
+        }
         case LGSheetActionColumns4:
         case LGSheetActionColumns5: {
             NSInteger columns = (action == LGSheetActionColumns4) ? 4 : 5;
@@ -4181,6 +4283,11 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     [self.view layoutIfNeeded];
     _panelView.transform = CGAffineTransformMakeTranslation(0, _panelHeight.constant);
     _dimView.alpha = 0;
+    if (UIAccessibilityIsReduceMotionEnabled()) {
+        _panelView.transform = CGAffineTransformIdentity;
+        _dimView.alpha = 1;
+        return;
+    }
     [UIView animateWithDuration:0.34 delay:0 usingSpringWithDamping:0.92 initialSpringVelocity:0.4
                         options:UIViewAnimationOptionBeginFromCurrentState
                      animations:^{
@@ -4703,11 +4810,17 @@ __attribute__((constructor)) static void LGInitialize(void) {
         return;
     }
 
+    [root addArrangedSubview:[self groupTitle:@"布局"]];
+    [root setCustomSpacing:6 afterView:root.arrangedSubviews.lastObject];
+
     UISegmentedControl *columns = [[UISegmentedControl alloc] initWithItems:@[@"4 列", @"5 列"]];
     columns.selectedSegmentIndex = self.columns == 5 ? 1 : 0;
     [columns addTarget:self action:@selector(columnsChanged:) forControlEvents:UIControlEventValueChanged];
     [columns.widthAnchor constraintEqualToConstant:150].active = YES;
     [root addArrangedSubview:[self cardWithRows:@[[self rowWithTitle:@"列数" control:columns]]]];
+    [root setCustomSpacing:6 afterView:root.arrangedSubviews.lastObject];
+
+    [root addArrangedSubview:[self groupTitle:@"外观"]];
     [root setCustomSpacing:6 afterView:root.arrangedSubviews.lastObject];
 
     self.iconScaleLabel = [UILabel new];
@@ -4729,6 +4842,21 @@ __attribute__((constructor)) static void LGInitialize(void) {
     appearance.accessibilityLabel = @"外观";
     [appearance addTarget:self action:@selector(appearanceChanged:) forControlEvents:UIControlEventValueChanged];
     [root addArrangedSubview:[self settingCardWithTitle:appearanceTitle control:appearance]];
+
+    // 背景压暗：固定 35% 在深色壁纸上会把图糊掉，交给用户自己调。
+    self.dimAlphaLabel = [UILabel new];
+    self.dimAlphaLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    UISlider *dim = [UISlider new];
+    dim.minimumValue = 0.0;
+    dim.maximumValue = 0.6;
+    dim.value = self.dimAlpha;
+    dim.accessibilityLabel = @"背景压暗强度";
+    [dim addTarget:self action:@selector(dimAlphaChanged:) forControlEvents:UIControlEventValueChanged];
+    [self updateDimAlphaLabel:dim];
+    [root addArrangedSubview:[self settingCardWithTitle:self.dimAlphaLabel control:dim]];
+
+    [root addArrangedSubview:[self groupTitle:@"行为"]];
+    [root setCustomSpacing:6 afterView:root.arrangedSubviews.lastObject];
 
     UISwitch *names = [UISwitch new];
     names.on = self.showNames;
@@ -4769,6 +4897,9 @@ __attribute__((constructor)) static void LGInitialize(void) {
     ]]];
     [root addArrangedSubview:self.hapticStatus];
 
+    [root addArrangedSubview:[self groupTitle:@"诊断"]];
+    [root setCustomSpacing:6 afterView:root.arrangedSubviews.lastObject];
+
     UILabel *versionLabel = [UILabel new];
     versionLabel.text = [NSString stringWithFormat:@"v%@", LGInstalledVersion()];
     versionLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -4798,7 +4929,13 @@ __attribute__((constructor)) static void LGInitialize(void) {
         [log.centerYAnchor constraintEqualToAnchor:logRow.centerYAnchor],
     ]];
     [root addArrangedSubview:logRow];
-    [root setCustomSpacing:20 afterView:logRow];
+    [root setCustomSpacing:8 afterView:logRow];
+
+    UIButton *reset = [self pillButton:@"恢复默认设置" action:@selector(resetTapped)];
+    reset.tintColor = UIColor.systemRedColor;
+    UIView *resetCard = [self cardWithRows:@[[self rowWithTitle:@"重置布局外观" control:reset]]];
+    [root addArrangedSubview:resetCard];
+    [root setCustomSpacing:20 afterView:resetCard];
 
     UIButton *switchMode = [UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
@@ -4911,6 +5048,26 @@ __attribute__((constructor)) static void LGInitialize(void) {
     [control.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     return [self cardWithRows:@[stack]];
 }
+- (UILabel *)groupTitle:(NSString *)text {
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    label.textColor = UIColor.secondaryLabelColor;
+    label.adjustsFontForContentSizeCategory = YES;
+    return label;
+}
+- (void)updateDimAlphaLabel:(UISlider *)slider {
+    self.dimAlphaLabel.text = [NSString stringWithFormat:@"背景压暗 · %ld%%", (long)lround(slider.value * 100)];
+    slider.accessibilityValue = [NSString stringWithFormat:@"%ld%%", (long)lround(slider.value * 100)];
+}
+- (void)dimAlphaChanged:(UISlider *)slider {
+    CGFloat value = round(slider.value * 100) / 100;
+    slider.value = value;
+    self.dimAlpha = value;
+    [self updateDimAlphaLabel:slider];
+    if (self.handler) self.handler(LGSheetActionDimAlpha, value);
+}
+- (void)resetTapped { [self fire:LGSheetActionResetSettings dismiss:YES]; }
 - (void)updateIconScaleLabel:(UISlider *)slider {
     NSInteger percent = lround(slider.value * 100);
     self.iconScaleLabel.text = [NSString stringWithFormat:@"图标大小 · %ld%%%@", (long)percent, percent == 100 ? @"（默认）" : @""];
