@@ -189,7 +189,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
 }
 
 - (void)persistConfig {
-    NSUInteger validCols = (_gridColumns == 1 || _gridColumns == 3 || _gridColumns == 4 || _gridColumns == 5) ? _gridColumns : 1;
+    NSUInteger validCols = (_gridColumns == 1 || _gridColumns == 3 || _gridColumns == 4 || _gridColumns == 5 || _gridColumns == 6) ? _gridColumns : 1;
     LCSaveSharedConfigDict(@{
         @"sidebarStyle": _sidebarStyle ?: @"floatingBead",
         @"beadStyle": _beadStyle ?: @"minimalLine",
@@ -247,7 +247,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
         return @"单任务与多任务实时共用；按住液态边框 0.5 秒可上下拖动或左右换边。大小与透明度即时生效。";
     }
     if (section == 1) {
-        return @"支持列表与 3/4/5 列切换、隐藏应用名与显示隐藏应用；关闭显示时，正在运行的隐藏应用仍会保留。抽屉内长按应用可直接关闭对应进程。";
+        return @"支持列表 / 3/4/5 列 / 轮盘切换、隐藏应用名与显示隐藏应用；关闭显示时，正在运行的隐藏应用仍会保留。抽屉内长按应用可直接关闭对应进程。";
     }
     if (section == 2) {
         return @"开启后单开应用默认随系统重力感应与竖排锁自由旋转（可在抽屉内按单应用随时切换）。";
@@ -381,8 +381,11 @@ static void LCReleaseModalHostWindowIfUnused(void);
     } else if (indexPath.section == 1) {
         if (indexPath.row == 0) {
             cell.textLabel.text = @"展示样式";
-            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"列表", @"3列", @"4列", @"5列"]];
-            seg.selectedSegmentIndex = (_gridColumns == 1) ? 0 : ((_gridColumns == 3) ? 1 : ((_gridColumns == 4) ? 2 : 3));
+            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"列表", @"3列", @"4列", @"5列", @"轮盘"]];
+            seg.selectedSegmentIndex = (_gridColumns == 1) ? 0
+                : ((_gridColumns == 3) ? 1
+                : ((_gridColumns == 4) ? 2
+                : ((_gridColumns == 6) ? 4 : 3)));
             [seg addTarget:self action:@selector(handleGridColumnsChanged:) forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = seg;
         } else if (indexPath.row == 1) {
@@ -439,7 +442,8 @@ static void LCReleaseModalHostWindowIfUnused(void);
         case 0: _gridColumns = 1; break;
         case 1: _gridColumns = 3; break;
         case 2: _gridColumns = 4; break;
-        default: _gridColumns = 5; break;
+        case 3: _gridColumns = 5; break;
+        default: _gridColumns = 6; break;
     }
     [self persistConfig];
 }
