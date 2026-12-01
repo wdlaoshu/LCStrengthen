@@ -2224,7 +2224,9 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     LCSwitcherWheelView *_wheelView;
     UIView *_blurClipView;
     UIView *_blurVMaskView;
-    CAShapeLayer *_blurArcMask;
+    CALayer *_blurRingMask;
+    CGSize _ringMaskSize;
+    CGPoint _ringMaskCenter;
     CAGradientLayer *_blurHMask;
     CAGradientLayer *_blurVMask;
     UIColor *_glassBaseColor;
@@ -2256,18 +2258,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurHMask.frame = _blurClipView.bounds;
     _blurVMask.frame = _blurVMaskView.bounds;
     if (_wheelChrome) {
-        CGPoint center = [self wheelCenterInSelf];
-        CGFloat ringInner = 196.0;
-        CGFloat ringOuter = 352.0;
-        CGFloat sweep = 1.15;   // ±66°
-        UIBezierPath *arc = [UIBezierPath bezierPath];
-        [arc addArcWithCenter:center radius:ringOuter
-                    startAngle:M_PI - sweep endAngle:M_PI + sweep clockwise:YES];
-        [arc addArcWithCenter:center radius:ringInner
-                    startAngle:M_PI + sweep endAngle:M_PI - sweep clockwise:NO];
-        [arc closePath];
-        _blurArcMask.frame = _blurClipView.bounds;
-        _blurArcMask.path = arc.CGPath;
+        [self updateBlurRingMask];
     }
     if (_wheelChrome) {
         // 用 transform 把底部 Dock 挪到右侧竖排位置：Auto Layout 只改 center/bounds，
@@ -2356,8 +2347,8 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurHMask.startPoint = CGPointMake(0.0, 0.5);
     _blurHMask.endPoint = CGPointMake(1.0, 0.5);
 
-    _blurArcMask = [CAShapeLayer layer];
-    _blurArcMask.fillColor = UIColor.blackColor.CGColor;
+    _blurRingMask = [CALayer layer];
+    _blurRingMask.contentsGravity = kCAGravityResize;
 
     _blurVMask = [CAGradientLayer layer];
     _blurVMask.colors = @[
@@ -2813,6 +2804,47 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _pipActionTitleLabel.text = active ? @"退出画中画" : @"画中画";
 }
 
+// 环形遮罩用径向渐变图：内圈 230pt 起、260pt 最实、372pt 完全淡出，
+// 这样模糊只贴着轮盘一圈，且没有硬边。
+- (void)updateBlurRingMask {
+    CGSize size = _blurClipView.bounds.size;
+    if (size.width < 2.0 || size.height < 2.0) return;
+    CGPoint center = [self wheelCenterInSelf];
+    if (CGSizeEqualToSize(size, _ringMaskSize) && CGPointEqualToPoint(center, _ringMaskCenter) &&
+        _blurRingMask.contents) {
+        return;
+    }
+    _ringMaskSize = size;
+    _ringMaskCenter = center;
+    CGFloat inner = 230.0;
+    CGFloat outer = 372.0;
+
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        CGContextRef cg = context.CGContext;
+        CGFloat locations[5] = { 0.0, (inner - 24.0) / outer, inner / outer, 0.90, 1.0 };
+        NSArray *colors = @[
+            (__bridge id)[UIColor clearColor].CGColor,
+            (__bridge id)[UIColor clearColor].CGColor,
+            (__bridge id)[UIColor colorWithWhite:0 alpha:0.92].CGColor,
+            (__bridge id)[UIColor colorWithWhite:0 alpha:0.88].CGColor,
+            (__bridge id)[UIColor clearColor].CGColor,
+        ];
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, locations);
+        if (gradient) {
+            CGContextDrawRadialGradient(cg, gradient, center, 0.0, center, outer, 0);
+            CGGradientRelease(gradient);
+        }
+        CGColorSpaceRelease(space);
+    }];
+    _blurRingMask.frame = _blurClipView.bounds;
+    _blurRingMask.contents = (id)image.CGImage;
+    _blurRingMask.contentsScale = image.scale;
+}
+
 - (CGPoint)wheelCenterInSelf {
     CGRect frame = _wheelView.frame;
     return CGPointMake(CGRectGetMinX(frame) + 64.0 + 260.0,
@@ -2843,7 +2875,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _borderGradientLayer.hidden = wheel;
     _blurView.hidden = NO;
     _blurClipView.hidden = NO;
-    _blurClipView.layer.mask = wheel ? _blurArcMask : nil;
+    _blurClipView.layer.mask = wheel ? _blurRingMask : nil;
     _blurVMaskView.layer.mask = nil;
 }
 
