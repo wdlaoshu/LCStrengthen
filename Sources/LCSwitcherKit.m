@@ -2188,6 +2188,12 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     ]];
 }
 
+@interface LCSwitcherDrawerView ()
+- (CGPoint)wheelCenterInSelf;
+- (void)applyWheelChrome:(BOOL)wheel;
+- (void)applyWheelControls:(BOOL)wheel;
+@end
+
 @implementation LCSwitcherDrawerView {
     UIView *_contentContainerView;
     UIVisualEffectView *_blurView;
@@ -2218,6 +2224,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     LCSwitcherWheelView *_wheelView;
     UIView *_blurClipView;
     UIView *_blurVMaskView;
+    CAShapeLayer *_blurArcMask;
     CAGradientLayer *_blurHMask;
     CAGradientLayer *_blurVMask;
     UIColor *_glassBaseColor;
@@ -2248,6 +2255,20 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurVMaskView.frame = _blurClipView.bounds;
     _blurHMask.frame = _blurClipView.bounds;
     _blurVMask.frame = _blurVMaskView.bounds;
+    if (_wheelChrome) {
+        CGPoint center = [self wheelCenterInSelf];
+        CGFloat ringInner = 196.0;
+        CGFloat ringOuter = 352.0;
+        CGFloat sweep = 1.15;   // ±66°
+        UIBezierPath *arc = [UIBezierPath bezierPath];
+        [arc addArcWithCenter:center radius:ringOuter
+                    startAngle:M_PI - sweep endAngle:M_PI + sweep clockwise:YES];
+        [arc addArcWithCenter:center radius:ringInner
+                    startAngle:M_PI + sweep endAngle:M_PI - sweep clockwise:NO];
+        [arc closePath];
+        _blurArcMask.frame = _blurClipView.bounds;
+        _blurArcMask.path = arc.CGPath;
+    }
     if (_wheelChrome) {
         // 用 transform 把底部 Dock 挪到右侧竖排位置：Auto Layout 只改 center/bounds，
         // 不会覆盖 transform，所以每次布局重算一次位移即可。
@@ -2334,6 +2355,9 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurHMask.locations = @[@0.0, @0.82, @1.0];
     _blurHMask.startPoint = CGPointMake(0.0, 0.5);
     _blurHMask.endPoint = CGPointMake(1.0, 0.5);
+
+    _blurArcMask = [CAShapeLayer layer];
+    _blurArcMask.fillColor = UIColor.blackColor.CGColor;
 
     _blurVMask = [CAGradientLayer layer];
     _blurVMask.colors = @[
@@ -2789,6 +2813,27 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _pipActionTitleLabel.text = active ? @"退出画中画" : @"画中画";
 }
 
+- (CGPoint)wheelCenterInSelf {
+    CGRect frame = _wheelView.frame;
+    return CGPointMake(CGRectGetMinX(frame) + 64.0 + 260.0,
+                       CGRectGetMinY(frame) + CGRectGetHeight(frame) * 0.46);
+}
+
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!_wheelChrome) return [super pointInside:point withEvent:event];
+    // 功能栏始终可点
+    CGRect dockRect = [self convertRect:_bottomDockContainer.bounds fromView:_bottomDockContainer];
+    if (CGRectContainsPoint(CGRectInset(dockRect, -6.0, -6.0), point)) return YES;
+    // 只有轮盘弧带响应，其余区域交给遮罩 → 点一下关闭
+    CGPoint center = [self wheelCenterInSelf];
+    CGFloat dx = point.x - center.x;
+    CGFloat dy = point.y - center.y;
+    CGFloat radius = sqrt(dx * dx + dy * dy);
+    if (radius < 180.0 || radius > 366.0) return NO;
+    CGFloat angle = atan2(dy, -dx);
+    return fabs(angle) <= 1.20;
+}
+
 - (void)applyWheelChrome:(BOOL)wheel {
     if (_wheelChrome == wheel) return;
     _wheelChrome = wheel;
@@ -2798,8 +2843,8 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _borderGradientLayer.hidden = wheel;
     _blurView.hidden = NO;
     _blurClipView.hidden = NO;
-    _blurClipView.layer.mask = wheel ? _blurHMask : nil;
-    _blurVMaskView.layer.mask = wheel ? _blurVMask : nil;
+    _blurClipView.layer.mask = wheel ? _blurArcMask : nil;
+    _blurVMaskView.layer.mask = nil;
 }
 
 - (void)applyWheelControls:(BOOL)wheel {
