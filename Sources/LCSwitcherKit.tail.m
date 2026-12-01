@@ -1138,6 +1138,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 
     if (CGAffineTransformIsIdentity(self.drawerView.transform)) {
         if (self.isDrawerOpen) {
+            CGFloat drawerEdgeInset = isWheelMode ? 0.0 : 10.0;
             CGFloat drawerX = _isBeadPinnedRight ? (size.width - drawerActualW - drawerEdgeInset) : drawerEdgeInset;
             self.drawerView.frame = CGRectMake(drawerX, drawerY, drawerActualW, drawerH);
         } else {
