@@ -1,0 +1,12 @@
+name = "lcstrengthen-stats"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# 只用于区分环境，没有密钥
+ENV = "prod"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lcstrengthen-stats"
+database_id = "5488d84b-9d40-48c5-8f90-a1eb53c8f8a7"
