@@ -1836,8 +1836,8 @@ static void LCApplyScreenScaleNow(void) {
     CGFloat _radius;
 }
 
-static const NSInteger LCWheelSpan = 4;      // 焦点两侧各显示 4 个
-static const NSInteger LCWheelNodeCount = 9;
+static const NSInteger LCWheelSpan = 3;      // 焦点两侧各显示 3 个
+static const NSInteger LCWheelNodeCount = 7;
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -1846,7 +1846,7 @@ static const NSInteger LCWheelNodeCount = 9;
         self.isAccessibilityElement = YES;
         self.accessibilityTraits = UIAccessibilityTraitAdjustable;
         self.accessibilityLabel = @"应用轮盘";
-        _stepAngle = 0.20;   // ≈11.5°
+        _stepAngle = 0.30;   // ≈17°，窄条里也能看出弧线
         _selection = [UISelectionFeedbackGenerator new];
         [self buildNodes];
 
@@ -1939,9 +1939,9 @@ static const NSInteger LCWheelNodeCount = 9;
     NSInteger count = (NSInteger)_items.count;
     if (count <= 0 || w <= 1.0 || h <= 1.0) return;
 
-    _radius = 300.0;
-    CGFloat centerX = 56.0 + _radius;
-    CGFloat centerY = h * 0.45;
+    _radius = 260.0;
+    CGFloat centerX = 64.0 + _radius;
+    CGFloat centerY = h * 0.46;
     NSInteger focus = (NSInteger)lround(_position);
     CGFloat fractional = _position - (CGFloat)focus;
 
@@ -1966,17 +1966,19 @@ static const NSInteger LCWheelNodeCount = 9;
         CGFloat x = centerX - _radius * cos(angle);
         CGFloat y = centerY + _radius * sin(angle);
 
-        CGFloat closeness = MAX(0.0, 1.0 - fabs(delta) / 4.2);
-        CGFloat scale = 0.72 + 0.28 * closeness * closeness;
+        CGFloat closeness = MAX(0.0, 1.0 - fabs(delta) / 3.4);
+        CGFloat scale = 0.55 + 0.57 * closeness * closeness;
         node.center = CGPointMake(x, y);
         node.transform = CGAffineTransformMakeScale(scale, scale);
-        node.alpha = 0.16 + 0.84 * closeness;
+        node.alpha = 0.22 + 0.78 * closeness;
         node.layer.zPosition = 100.0 - fabs(delta);
 
         UIImage *image = item.app.icon ?: [UIImage systemImageNamed:@"app.fill"];
         if (icon.image != image) icon.image = image;
         icon.alpha = item.running ? 1.0 : 0.9;
         BOOL isFocus = fabs(delta) < 0.35;
+        CGFloat labelWidth = MIN(180.0, MAX(120.0, w - 20.0));
+        label.frame = CGRectMake((76.0 - labelWidth) * 0.5, 58.0, labelWidth, 30.0);
         label.hidden = !isFocus;
         label.text = item.app.name;
         label.alpha = isFocus ? 1.0 : 0.0;
@@ -1987,7 +1989,7 @@ static const NSInteger LCWheelNodeCount = 9;
         icon.layer.borderColor = item.foreground
             ? [UIColor colorWithRed:0.36 green:0.95 blue:0.58 alpha:0.95].CGColor
             : [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
-        icon.layer.borderWidth = item.foreground ? 2.0 : 0.5;
+        icon.layer.borderWidth = item.foreground ? 2.5 : (isFocus ? 1.2 : 0.5);
     }
     [self updateAccessibilityValue];
 }
@@ -2288,15 +2290,15 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
 
     // 贴边轮盘用：上下渐隐的模糊带，而不是一块方形玻璃
     _blurMaskLayer = [CAGradientLayer layer];
+    _blurMaskLayer.type = kCAGradientLayerRadial;
     _blurMaskLayer.colors = @[
-        (__bridge id)[UIColor clearColor].CGColor,
         (__bridge id)[UIColor blackColor].CGColor,
         (__bridge id)[UIColor blackColor].CGColor,
         (__bridge id)[UIColor clearColor].CGColor
     ];
-    _blurMaskLayer.locations = @[@0.0, @0.14, @0.86, @1.0];
-    _blurMaskLayer.startPoint = CGPointMake(0.5, 0.0);
-    _blurMaskLayer.endPoint = CGPointMake(0.5, 1.0);
+    _blurMaskLayer.locations = @[@0.0, @0.58, @1.0];
+    _blurMaskLayer.startPoint = CGPointMake(0.62, 0.5);
+    _blurMaskLayer.endPoint = CGPointMake(1.16, 0.5);
 
     // Liquid Glass 顶部斜向漫反射高光层
     _glassSheenLayer = [CAGradientLayer layer];
