@@ -1125,21 +1125,15 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     CGFloat edgeX = _isBeadPinnedRight ? (size.width - edgeW) : 0.0;
     _edgeSwipeView.frame = CGRectMake(edgeX, safeTop + 20.0, edgeW, MAX(size.height - safeTop - safeBottom - 40.0, 120.0));
 
-    // 轮盘模式：贴边全高画布，不再用居中玻璃抽屉
-    BOOL isWheelMode = (LCSharedGridColumns() == 6);
     BOOL isListMode = (LCSharedGridColumns() == 1);
     CGFloat maxDrawerH = MAX(size.height - safeTop - safeBottom - 36.0, 240.0);
-    CGFloat drawerH = isWheelMode ? MAX(size.height - safeTop - safeBottom, 320.0)
-                                  : MIN(isListMode ? 404.0 : 368.0, maxDrawerH);
-    CGFloat drawerY = isWheelMode ? safeTop
-                                  : safeTop + (size.height - safeTop - safeBottom - drawerH) / 2.0;
-    CGFloat drawerActualW = isWheelMode ? MIN(214.0, size.width - 16.0)
-                                        : MIN(isListMode ? 260.0 : 296.0, size.width - 28.0);
+    CGFloat drawerH = MIN(isListMode ? 404.0 : 368.0, maxDrawerH);
+    CGFloat drawerY = safeTop + (size.height - safeTop - safeBottom - drawerH) / 2.0;
+    CGFloat drawerActualW = MIN(isListMode ? 260.0 : 296.0, size.width - 28.0);
 
     if (CGAffineTransformIsIdentity(self.drawerView.transform)) {
         if (self.isDrawerOpen) {
-            CGFloat drawerEdgeInset = isWheelMode ? 0.0 : 10.0;
-            CGFloat drawerX = _isBeadPinnedRight ? (size.width - drawerActualW - drawerEdgeInset) : drawerEdgeInset;
+            CGFloat drawerX = _isBeadPinnedRight ? (size.width - drawerActualW - 10.0) : 10.0;
             self.drawerView.frame = CGRectMake(drawerX, drawerY, drawerActualW, drawerH);
         } else {
             CGFloat drawerHiddenX = _isBeadPinnedRight ? (size.width + 24.0) : (-drawerActualW - 24.0);
@@ -1199,21 +1193,13 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     UIEdgeInsets insets = self.view.safeAreaInsets;
     CGFloat safeTop = insets.top > 0 ? insets.top : 44.0;
     CGFloat safeBottom = insets.bottom > 0 ? insets.bottom : 34.0;
-    // 轮盘模式：贴边全高画布，不再用居中玻璃抽屉
-    BOOL isWheelMode = (LCSharedGridColumns() == 6);
     BOOL isListMode = (LCSharedGridColumns() == 1);
     CGFloat maxDrawerH = MAX(size.height - safeTop - safeBottom - 36.0, 240.0);
-    CGFloat drawerH = isWheelMode ? MAX(size.height - safeTop - safeBottom, 320.0)
-                                  : MIN(isListMode ? 404.0 : 368.0, maxDrawerH);
-    CGFloat drawerY = isWheelMode ? safeTop
-                                  : safeTop + (size.height - safeTop - safeBottom - drawerH) / 2.0;
-    CGFloat drawerActualW = isWheelMode ? MIN(214.0, size.width - 16.0)
-                                        : MIN(isListMode ? 260.0 : 296.0, size.width - 28.0);
+    CGFloat drawerH = MIN(isListMode ? 404.0 : 368.0, maxDrawerH);
+    CGFloat drawerY = safeTop + (size.height - safeTop - safeBottom - drawerH) / 2.0;
+    CGFloat drawerActualW = MIN(isListMode ? 260.0 : 296.0, size.width - 28.0);
 
-    CGFloat drawerEdgeInset = isWheelMode ? 0.0 : 10.0;
-    // 贴边轮盘本身有模糊带，背景不需要压那么黑
-    self.dimmingMaskView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:(isWheelMode ? 0.16 : 0.40)];
-    CGFloat openX = _isBeadPinnedRight ? (size.width - drawerActualW - drawerEdgeInset) : drawerEdgeInset;
+    CGFloat openX = _isBeadPinnedRight ? (size.width - drawerActualW - 10.0) : 10.0;
     CGFloat beadCenterY = self.beadView.center.y;
     CGFloat drawerCenterY = drawerY + drawerH * 0.5;
     CGFloat morphDY = beadCenterY - drawerCenterY;
