@@ -1836,8 +1836,8 @@ static void LCApplyScreenScaleNow(void) {
     CGFloat _radius;
 }
 
-static const NSInteger LCWheelSpan = 3;      // 焦点两侧各显示 3 个
-static const NSInteger LCWheelNodeCount = 7;
+static const NSInteger LCWheelSpan = 2;      // 焦点上下各显示 2 个
+static const NSInteger LCWheelNodeCount = 5;
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -1939,9 +1939,10 @@ static const NSInteger LCWheelNodeCount = 7;
     NSInteger count = (NSInteger)_items.count;
     if (count <= 0 || w <= 1.0 || h <= 1.0) return;
 
-    _radius = 260.0;
-    CGFloat centerX = 64.0 + _radius;
-    CGFloat centerY = h * 0.46;
+    // 竖排：焦点固定在左侧列，图标上下滑动
+    CGFloat columnX = MIN(w * 0.42, 96.0);
+    CGFloat focusY = h * 0.45;
+    CGFloat stepY = 84.0;
     NSInteger focus = (NSInteger)lround(_position);
     CGFloat fractional = _position - (CGFloat)focus;
 
@@ -1962,9 +1963,8 @@ static const NSInteger LCWheelNodeCount = 7;
         node.hidden = NO;
         node.tag = idx;
 
-        CGFloat angle = delta * _stepAngle;
-        CGFloat x = centerX - _radius * cos(angle);
-        CGFloat y = centerY + _radius * sin(angle);
+        CGFloat x = columnX;
+        CGFloat y = focusY + delta * stepY;
 
         CGFloat closeness = MAX(0.0, 1.0 - fabs(delta) / 3.4);
         CGFloat scale = 0.55 + 0.57 * closeness * closeness;
@@ -2244,14 +2244,14 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     CGFloat wheelHeight;
     if (_wheelChrome) {
         // 贴边轮盘：竖向功能栏约 208pt，上面都留给轮盘
-        wheelHeight = MAX(220.0, CGRectGetHeight(self.bounds) - 226.0);
+        wheelHeight = MAX(200.0, CGRectGetHeight(self.bounds) - 244.0);
     } else {
         CGFloat controlsTop = _controlsPanel.frame.origin.y > 40.0 ? _controlsPanel.frame.origin.y : CGRectGetHeight(self.bounds) - 88.0;
         wheelHeight = MAX(120.0, controlsTop - 14.0);
     }
-    _wheelView.frame = CGRectMake(4.0, 6.0,
-                                  MAX(0.0, CGRectGetWidth(self.bounds) - 8.0),
-                                  wheelHeight);
+    CGFloat wheelWidth = _wheelChrome ? MAX(80.0, CGRectGetWidth(self.bounds) - 64.0)
+                                      : MAX(0.0, CGRectGetWidth(self.bounds) - 8.0);
+    _wheelView.frame = CGRectMake(4.0, 6.0, wheelWidth, wheelHeight);
     [CATransaction commit];
 }
 
@@ -2750,7 +2750,8 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _contentContainerView.backgroundColor = wheel ? UIColor.clearColor : _glassBaseColor;
     self.layer.shadowOpacity = wheel ? 0.0 : 0.42;
     _borderGradientLayer.hidden = wheel;
-    _blurView.layer.mask = wheel ? _blurMaskLayer : nil;
+    _blurView.hidden = wheel;
+    _blurView.layer.mask = nil;
 }
 
 - (void)applyWheelControls:(BOOL)wheel {
@@ -2762,8 +2763,8 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         _bottomButtonsStack.alignment = UIStackViewAlignmentTrailing;
         _bottomButtonsStack.distribution = UIStackViewDistributionFill;
         _bottomButtonsStack.spacing = 8.0;
-        _dockHeightConstraint.constant = 4.0 * 46.0 + 3.0 * 8.0;
-        _pipActionButton.hidden = YES;
+        _dockHeightConstraint.constant = 5.0 * 44.0 + 4.0 * 8.0;
+        _pipActionButton.hidden = NO;
         _rotateActionButton.hidden = YES;
     } else {
         _bottomDockContainer.backgroundColor = [UIColor colorWithRed:0.07 green:0.08 blue:0.12 alpha:0.62];
