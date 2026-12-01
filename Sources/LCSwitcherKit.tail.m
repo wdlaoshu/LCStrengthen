@@ -131,6 +131,8 @@ static void LCReleaseModalHostWindowIfUnused(void);
     NSString *_sidebarStyle;
     NSString *_beadStyle;
     CGFloat _collapsedOpacity;
+    CGFloat _beadScale;
+    UILabel *_beadScaleValueLabel;
     BOOL _defaultFollowRotate;
     NSUInteger _gridColumns;
     BOOL _showAppNames;
@@ -154,6 +156,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
     _sidebarStyle = LCSharedSidebarStyle();
     _beadStyle = LCSharedBeadStyle();
     _collapsedOpacity = LCSharedCollapsedOpacity();
+    _beadScale = LCSharedBeadScale();
     _defaultFollowRotate = LCSharedDefaultFollowSystemOrientation();
     _gridColumns = LCSharedGridColumns();
     _showAppNames = LCSharedShowAppNames();
@@ -189,6 +192,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
         @"sidebarStyle": _sidebarStyle ?: @"floatingBead",
         @"beadStyle": _beadStyle ?: @"minimalLine",
         @"collapsedOpacity": @(fmin(fmax((double)_collapsedOpacity, 0.4), 1.0)),
+        @"beadScale": @(fmin(fmax((double)_beadScale, 0.7), 1.6)),
         @"defaultFollowSystemOrientation": @(_defaultFollowRotate),
         @"gridColumns": @(validCols),
         @"showAppNames": @(_showAppNames),
@@ -219,7 +223,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) {
-        return [_sidebarStyle isEqualToString:@"floatingBead"] ? 3 : 1;
+        return [_sidebarStyle isEqualToString:@"floatingBead"] ? 4 : 1;
     }
     if (section == 1) {
         return 3;
@@ -237,7 +241,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return @"单任务与多任务实时共用；按住液态边框 0.5 秒可上下拖动或左右换边。";
+        return @"单任务与多任务实时共用；按住液态边框 0.5 秒可上下拖动或左右换边。大小与透明度即时生效。";
     }
     if (section == 1) {
         return @"支持列表与 3/4/5 列切换、隐藏应用名与显示隐藏应用；关闭显示时，正在运行的隐藏应用仍会保留。抽屉内长按应用可直接关闭对应进程。";
@@ -317,6 +321,43 @@ static void LCReleaseModalHostWindowIfUnused(void);
             slider.value = (float)_collapsedOpacity;
             slider.continuous = YES;
             [slider addTarget:self action:@selector(handleOpacityChanged:) forControlEvents:UIControlEventValueChanged];
+
+            [vStack addArrangedSubview:hStack];
+            [vStack addArrangedSubview:slider];
+            [cell.contentView addSubview:vStack];
+            [NSLayoutConstraint activateConstraints:@[
+                [vStack.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
+                [vStack.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10.0],
+                [vStack.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+                [vStack.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0]
+            ]];
+        }
+        if (indexPath.row == 3) {
+            UIStackView *vStack = [[UIStackView alloc] init];
+            vStack.axis = UILayoutConstraintAxisVertical;
+            vStack.spacing = 6.0;
+            vStack.translatesAutoresizingMaskIntoConstraints = NO;
+
+            UIStackView *hStack = [[UIStackView alloc] init];
+            hStack.axis = UILayoutConstraintAxisHorizontal;
+            UILabel *titleLbl = [[UILabel alloc] init];
+            titleLbl.text = @"液态边框大小";
+            titleLbl.font = [UIFont systemFontOfSize:16.0];
+            UILabel *valLbl = [[UILabel alloc] init];
+            valLbl.text = [NSString stringWithFormat:@"%d%%", (int)lroundf((float)_beadScale * 100.0f)];
+            valLbl.font = [UIFont monospacedDigitSystemFontOfSize:14.0 weight:UIFontWeightSemibold];
+            valLbl.textColor = [UIColor secondaryLabelColor];
+            _beadScaleValueLabel = valLbl;
+            [hStack addArrangedSubview:titleLbl];
+            [hStack addArrangedSubview:valLbl];
+
+            UISlider *slider = [[UISlider alloc] init];
+            slider.minimumValue = 0.70f;
+            slider.maximumValue = 1.60f;
+            slider.value = (float)_beadScale;
+            slider.continuous = YES;
+            slider.accessibilityLabel = @"液态边框大小";
+            [slider addTarget:self action:@selector(handleBeadScaleChanged:) forControlEvents:UIControlEventValueChanged];
 
             [vStack addArrangedSubview:hStack];
             [vStack addArrangedSubview:slider];
@@ -408,6 +449,14 @@ static void LCReleaseModalHostWindowIfUnused(void);
     _sidebarStyle = (seg.selectedSegmentIndex == 1) ? @"edgeSwipe" : @"floatingBead";
     [self persistConfig];
     [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationAutomatic];
+}
+
+- (void)handleBeadScaleChanged:(UISlider *)slider {
+    CGFloat stepped = roundf(slider.value * 20.0f) / 20.0f;
+    _beadScale = fmin(1.60, fmax(0.70, stepped));
+    slider.value = (float)_beadScale;
+    _beadScaleValueLabel.text = [NSString stringWithFormat:@"%d%%", (int)lroundf((float)_beadScale * 100.0f)];
+    [self persistConfig];
 }
 
 - (void)handleOpacityChanged:(UISlider *)slider {
@@ -727,6 +776,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     NSString *_sharedSidebarStyle;
     NSString *_sharedBeadStyle;
     CGFloat _sharedCollapsedOpacity;
+    CGFloat _sharedBeadScale;
 }
 
 - (void)dealloc {
@@ -743,6 +793,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     _sharedSidebarStyle = @"floatingBead";
     _sharedBeadStyle = @"minimalLine";
     _sharedCollapsedOpacity = 0.80;
+    _sharedBeadScale = LCSharedBeadScale();
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(reloadSharedConfig)
@@ -955,6 +1006,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     _sharedSidebarStyle = LCSharedSidebarStyle();
     _sharedBeadStyle = LCSharedBeadStyle();
     _sharedCollapsedOpacity = LCSharedCollapsedOpacity();
+    _sharedBeadScale = LCSharedBeadScale();
     [self.beadView applyBeadStyle:_sharedBeadStyle];
     BOOL isEdge = [_sharedSidebarStyle isEqualToString:@"edgeSwipe"];
     self.beadView.hidden = isEdge;
@@ -1029,8 +1081,8 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     UIEdgeInsets insets = self.view.safeAreaInsets;
     CGFloat safeTop = insets.top > 0 ? insets.top : 44.0;
     CGFloat safeBottom = insets.bottom > 0 ? insets.bottom : 34.0;
-    CGFloat beadW = 30.0;
-    CGFloat beadH = 96.0;
+    CGFloat beadW = 30.0 * _sharedBeadScale;
+    CGFloat beadH = 96.0 * _sharedBeadScale;
     CGFloat edgeInset = 0.0;
     CGFloat usableHeight = MAX(size.height - safeTop - safeBottom - beadH, 100.0);
 
@@ -1066,8 +1118,8 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     UIEdgeInsets insets = self.view.safeAreaInsets;
     CGFloat safeTop = insets.top > 0 ? insets.top : 44.0;
     CGFloat safeBottom = insets.bottom > 0 ? insets.bottom : 34.0;
-    CGFloat beadW = 30.0;
-    CGFloat beadH = 96.0;
+    CGFloat beadW = 30.0 * _sharedBeadScale;
+    CGFloat beadH = 96.0 * _sharedBeadScale;
     CGFloat edgeInset = 0.0;
     CGFloat usableHeight = MAX(size.height - safeTop - safeBottom - beadH, 100.0);
 
@@ -1128,6 +1180,8 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         CGAffineTransformMakeTranslation(morphDX, morphDY)
     );
 
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    if (reduceMotion) collapsedTransform = CGAffineTransformIdentity;
     __weak typeof(self) weakSelf = self;
     if (open) {
         self.drawerView.transform = CGAffineTransformIdentity;
@@ -1137,17 +1191,17 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         self.drawerView.transform = collapsedTransform;
         [self.drawerView playEntranceWaveFromRight:_isBeadPinnedRight];
 
-        NSTimeInterval dur = animated ? 0.50 : 0.0;
+        NSTimeInterval dur = animated ? (reduceMotion ? 0.15 : 0.50) : 0.0;
         [UIView animateWithDuration:dur
                               delay:0
-             usingSpringWithDamping:0.68
-              initialSpringVelocity:0.92
+             usingSpringWithDamping:(reduceMotion ? 1.0 : 0.68)
+              initialSpringVelocity:(reduceMotion ? 0.0 : 0.92)
                             options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
                          animations:^{
             weakSelf.dimmingMaskView.alpha = 1.0;
             weakSelf.drawerView.transform = CGAffineTransformIdentity;
             weakSelf.beadView.alpha = 0.0;
-            weakSelf.beadView.transform = CGAffineTransformMakeScale(1.55, 1.30);
+            weakSelf.beadView.transform = reduceMotion ? CGAffineTransformIdentity : CGAffineTransformMakeScale(1.55, 1.30);
         } completion:nil];
 
         [UIView animateWithDuration:(animated ? 0.18 : 0.0)
@@ -1158,7 +1212,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
         } completion:nil];
     } else {
         // 折叠收起：无回弹平滑加速吸入边缘，前半程保持可见以便看清缩放吸入轨迹，后半程干脆隐去
-        NSTimeInterval collapseDur = animated ? 0.28 : 0.0;
+        NSTimeInterval collapseDur = animated ? (reduceMotion ? 0.15 : 0.28) : 0.0;
         [UIView animateWithDuration:collapseDur
                               delay:0
                             options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseIn

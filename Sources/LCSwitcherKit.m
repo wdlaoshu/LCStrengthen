@@ -300,6 +300,15 @@ static CGFloat LCSharedCollapsedOpacity(void) {
     return 0.80;
 }
 
+// 液态边框大小：0.7–1.6 倍，默认 1.0；滑块写进共享配置，单开/多任务实时共用。
+static CGFloat LCSharedBeadScale(void) {
+    NSNumber *n = LCLoadSharedConfig()[@"beadScale"];
+    if ([n isKindOfClass:[NSNumber class]]) {
+        return (CGFloat)fmin(fmax(n.doubleValue, 0.7), 1.6);
+    }
+    return 1.0;
+}
+
 static BOOL LCSharedShowHiddenApps(void) {
     NSNumber *n = LCLoadSharedConfig()[@"showHiddenApps"];
     if ([n isKindOfClass:[NSNumber class]]) {
@@ -783,6 +792,10 @@ static void LCApplyScreenScaleNow(void) {
     _grabberBarView.userInteractionEnabled = NO;
     [self addSubview:_grabberBarView];
 
+    self.isAccessibilityElement = YES;
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+    self.accessibilityLabel = @"应用切换器";
+    self.accessibilityHint = @"轻点打开抽屉，按住可拖动位置";
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap)];
     [self addGestureRecognizer:tap];
 
@@ -1897,7 +1910,16 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
 
     _contentContainerView = [[UIView alloc] initWithFrame:self.bounds];
     _contentContainerView.clipsToBounds = YES;
-    _contentContainerView.backgroundColor = [UIColor colorWithRed:0.06 green:0.07 blue:0.11 alpha:0.24];
+    // 原先是写死的深色底（0.06/0.07/0.11 @24%），浅色模式下像蒙了一层灰。
+    // 现在按明暗模式取值；打开“降低透明度”时改用不透明底，避免文字糊在壁纸上。
+    _contentContainerView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+        if (UIAccessibilityIsReduceTransparencyEnabled()) {
+            return dark ? [UIColor colorWithWhite:0.10 alpha:0.98] : [UIColor colorWithWhite:0.97 alpha:0.98];
+        }
+        return dark ? [UIColor colorWithRed:0.06 green:0.07 blue:0.11 alpha:0.24]
+                    : [UIColor colorWithWhite:1.0 alpha:0.42];
+    }];
     _contentContainerView.layer.cornerRadius = 32.0;
     _contentContainerView.layer.cornerCurve = kCACornerCurveContinuous;
     [self addSubview:_contentContainerView];
