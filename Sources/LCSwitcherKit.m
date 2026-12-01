@@ -1814,7 +1814,106 @@ static void LCApplyScreenScaleNow(void) {
 @implementation LCWheelItem
 @end
 
-@interface LCSwitcherWheelView : UIView
+// MARK: - 轮盘（UICollectionView + 自定义弧形布局）
+// 每个图标自带一张小毛玻璃卡片，不再有全局遮罩/全局模糊，也就不存在命中测试问题。
+
+@interface LCWheelCell : UICollectionViewCell
+@property (nonatomic, strong) UIVisualEffectView *blur;
+@property (nonatomic, strong) UIImageView *icon;
+@property (nonatomic, strong) UILabel *label;
+@property (nonatomic, strong) UIView *dot;
+@end
+
+@implementation LCWheelCell
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        self.contentView.backgroundColor = UIColor.clearColor;
+
+        _blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+        _blur.frame = CGRectMake(2, 0, 72, 72);
+        _blur.layer.cornerRadius = 18.0;
+        _blur.layer.cornerCurve = kCACornerCurveContinuous;
+        _blur.clipsToBounds = YES;
+        _blur.userInteractionEnabled = NO;
+        [self.contentView addSubview:_blur];
+
+        _icon = [[UIImageView alloc] initWithFrame:CGRectMake(10, 8, 56, 56)];
+        _icon.contentMode = UIViewContentModeScaleAspectFill;
+        _icon.clipsToBounds = YES;
+        _icon.layer.cornerRadius = 13.0;
+        _icon.layer.cornerCurve = kCACornerCurveContinuous;
+        [self.contentView addSubview:_icon];
+
+        _dot = [[UIView alloc] initWithFrame:CGRectMake(60, 56, 9, 9)];
+        _dot.backgroundColor = [UIColor colorWithRed:0.19 green:0.88 blue:0.47 alpha:1.0];
+        _dot.layer.cornerRadius = 4.5;
+        _dot.layer.borderWidth = 1.0;
+        _dot.layer.borderColor = [UIColor colorWithWhite:0.0 alpha:0.35].CGColor;
+        _dot.hidden = YES;
+        [self.contentView addSubview:_dot];
+
+        _label = [[UILabel alloc] initWithFrame:CGRectMake(-14, 74, 104, 30)];
+        _label.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
+        _label.textColor = UIColor.whiteColor;
+        _label.textAlignment = NSTextAlignmentCenter;
+        _label.numberOfLines = 2;
+        [self.contentView addSubview:_label];
+    }
+    return self;
+}
+
+- (void)configureWithItem:(LCWheelItem *)item focused:(BOOL)focused {
+    UIImage *image = item.app.icon ?: [UIImage systemImageNamed:@"app.fill"];
+    if (self.icon.image != image) self.icon.image = image;
+    self.label.text = item.app.name;
+    self.label.hidden = !focused;
+    self.dot.hidden = !item.running;
+    self.dot.backgroundColor = item.foreground
+        ? [UIColor colorWithRed:0.19 green:0.88 blue:0.47 alpha:1.0]
+        : [UIColor colorWithRed:0.30 green:0.72 blue:1.0 alpha:1.0];
+    self.icon.layer.borderWidth = item.foreground ? 2.2 : 0.5;
+    self.icon.layer.borderColor = item.foreground
+        ? [UIColor colorWithRed:0.36 green:0.95 blue:0.58 alpha:0.95].CGColor
+        : [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
+    self.blur.alpha = focused ? 0.95 : 0.72;
+}
+
+@end
+
+@interface LCWheelLayout : UICollectionViewFlowLayout
+@end
+
+@implementation LCWheelLayout
+
+- (BOOL)shouldInvalidateLayoutForBoundsChange:(CGRect)newBounds {
+    return YES;
+}
+
+- (NSArray<UICollectionViewLayoutAttributes *> *)layoutAttributesForElementsInRect:(CGRect)rect {
+    NSArray<UICollectionViewLayoutAttributes *> *attributes = [super layoutAttributesForElementsInRect:rect];
+    UICollectionView *collection = self.collectionView;
+    if (!collection) return attributes;
+    CGFloat focusY = collection.contentOffset.y + CGRectGetHeight(collection.bounds) * 0.5;
+    CGFloat radius = 640.0;
+    for (UICollectionViewLayoutAttributes *attribute in attributes) {
+        CGFloat distance = attribute.center.y - focusY;
+        CGFloat t = MIN(1.0, fabs(distance) / 190.0);
+        CGFloat scale = 1.14 - 0.44 * t;
+        CGFloat offsetX = MIN((distance * distance) / (2.0 * radius), 58.0);
+        attribute.center = CGPointMake(attribute.center.x + offsetX, attribute.center.y);
+        attribute.transform = CGAffineTransformMakeScale(scale, scale);
+        attribute.alpha = 1.0 - 0.55 * t;
+        attribute.zIndex = 200 - (NSInteger)(t * 100.0);
+    }
+    return attributes;
+}
+
+@end
+
+@interface LCSwitcherWheelView : UIView <UICollectionViewDataSource, UICollectionViewDelegate, UIScrollViewDelegate>
 @property (nonatomic, copy, nullable) void (^onSelectApp)(LCSwitcherAppInfo *app);
 @property (nonatomic, copy, nullable) void (^onLongPressApp)(LCSwitcherAppInfo *app);
 - (void)setItems:(NSArray<LCWheelItem *> *)items;
@@ -1822,312 +1921,165 @@ static void LCApplyScreenScaleNow(void) {
 
 @implementation LCSwitcherWheelView {
     NSArray<LCWheelItem *> *_items;
-    NSMutableArray<UIView *> *_nodes;
-    NSMutableArray<UIImageView *> *_icons;
-    NSMutableArray<UILabel *> *_labels;
-    NSMutableArray<UIView *> *_dots;
-    CGFloat _position;      // 连续索引（可以小于 0 或大于 count，取模后使用）
-    CGFloat _velocity;
-    CGFloat _target;
-    NSTimer *_ticker;
-    NSInteger _lastFocus;
+    UICollectionView *_collection;
+    LCWheelLayout *_layout;
+    NSInteger _focusIndex;
     UISelectionFeedbackGenerator *_selection;
-    CGFloat _stepAngle;
-    CGFloat _radius;
+    BOOL _dragging;
 }
 
-static const NSInteger LCWheelSpan = 3;      // 焦点两侧各显示 3 个
-static const NSInteger LCWheelNodeCount = 7;
+static const CGFloat LCWheelItemWidth = 76.0;
+static const CGFloat LCWheelItemHeight = 104.0;
+static const CGFloat LCWheelSpacing = 6.0;
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        self.backgroundColor = [UIColor clearColor];
-        self.isAccessibilityElement = YES;
-        self.accessibilityTraits = UIAccessibilityTraitAdjustable;
-        self.accessibilityLabel = @"应用轮盘";
-        _stepAngle = 0.30;   // ≈17°，窄条里也能看出弧线
+        self.backgroundColor = UIColor.clearColor;
+        self.isAccessibilityElement = NO;
         _selection = [UISelectionFeedbackGenerator new];
-        [self buildNodes];
 
-        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
-        [self addGestureRecognizer:pan];
-        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
-        [self addGestureRecognizer:tap];
+        _layout = [[LCWheelLayout alloc] init];
+        _layout.scrollDirection = UICollectionViewScrollDirectionVertical;
+        _layout.itemSize = CGSizeMake(LCWheelItemWidth, LCWheelItemHeight);
+        _layout.minimumLineSpacing = LCWheelSpacing;
+        _layout.minimumInteritemSpacing = 0;
+
+        _collection = [[UICollectionView alloc] initWithFrame:self.bounds collectionViewLayout:_layout];
+        _collection.backgroundColor = UIColor.clearColor;
+        _collection.showsVerticalScrollIndicator = NO;
+        _collection.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+        _collection.decelerationRate = UIScrollViewDecelerationRateFast;
+        _collection.dataSource = self;
+        _collection.delegate = self;
+        _collection.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [_collection registerClass:[LCWheelCell class] forCellWithReuseIdentifier:@"LCWheelCell"];
+        [self addSubview:_collection];
+
         UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
         press.minimumPressDuration = 0.5;
-        press.cancelsTouchesInView = YES;
-        [self addGestureRecognizer:press];
+        [_collection addGestureRecognizer:press];
+
+        self.accessibilityLabel = @"应用轮盘";
+        self.accessibilityTraits = UIAccessibilityTraitAdjustable;
+        _collection.accessibilityLabel = @"应用轮盘";
     }
     return self;
 }
 
-- (void)dealloc {
-    [_ticker invalidate];
-}
-
-- (void)buildNodes {
-    _nodes = [NSMutableArray arrayWithCapacity:LCWheelNodeCount];
-    _icons = [NSMutableArray arrayWithCapacity:LCWheelNodeCount];
-    _labels = [NSMutableArray arrayWithCapacity:LCWheelNodeCount];
-    _dots = [NSMutableArray arrayWithCapacity:LCWheelNodeCount];
-    for (NSInteger i = 0; i < LCWheelNodeCount; i++) {
-        UIView *node = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 76, 96)];
-        node.userInteractionEnabled = NO;
-
-        UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(10, 0, 56, 56)];
-        icon.contentMode = UIViewContentModeScaleAspectFill;
-        icon.clipsToBounds = YES;
-        icon.layer.cornerRadius = 13.0;
-        icon.layer.cornerCurve = kCACornerCurveContinuous;
-        icon.layer.borderWidth = 0.5;
-        icon.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
-        [node addSubview:icon];
-
-        UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(54, 46, 9, 9)];
-        dot.backgroundColor = [UIColor colorWithRed:0.19 green:0.88 blue:0.47 alpha:1.0];
-        dot.layer.cornerRadius = 4.5;
-        dot.layer.borderWidth = 1.0;
-        dot.layer.borderColor = [UIColor colorWithWhite:0.0 alpha:0.35].CGColor;
-        dot.hidden = YES;
-        [node addSubview:dot];
-
-        UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(-12, 60, 100, 34)];
-        label.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
-        label.textColor = UIColor.whiteColor;
-        label.textAlignment = NSTextAlignmentCenter;
-        label.numberOfLines = 2;
-        label.hidden = YES;
-        [node addSubview:label];
-
-        node.hidden = YES;
-        [self addSubview:node];
-        [_nodes addObject:node];
-        [_icons addObject:icon];
-        [_labels addObject:label];
-        [_dots addObject:dot];
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _collection.frame = self.bounds;
+    CGFloat centerInset = MAX(0.0, (CGRectGetHeight(self.bounds) - LCWheelItemHeight) * 0.5);
+    UIEdgeInsets inset = UIEdgeInsetsMake(centerInset, 0, centerInset, 0);
+    if (!UIEdgeInsetsEqualToEdgeInsets(inset, _layout.sectionInset)) {
+        _layout.sectionInset = inset;
+        [_layout invalidateLayout];
     }
 }
 
 - (void)setItems:(NSArray<LCWheelItem *> *)items {
     _items = items ?: @[];
-    [_ticker invalidate];
-    _ticker = nil;
-    _velocity = 0;
-    _position = 0;
-    _lastFocus = NSNotFound;
-    for (UIView *node in _nodes) node.hidden = _items.count == 0;
-    [self setNeedsLayout];
-    [self layoutNodes];
+    _focusIndex = 0;
+    [_collection reloadData];
+    [_collection layoutIfNeeded];
+    [_collection setContentOffset:CGPointZero animated:NO];
+    [self refreshCells];
     [self updateAccessibilityValue];
 }
 
-- (NSInteger)normalizedIndex:(NSInteger)index count:(NSInteger)count {
-    if (count <= 0) return 0;
-    NSInteger value = index % count;
-    return value < 0 ? value + count : value;
+- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)collectionView { return 1; }
+- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
+    return (NSInteger)_items.count;
 }
 
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    [self layoutNodes];
-}
-
-- (void)layoutNodes {
-    CGFloat w = self.bounds.size.width;
-    CGFloat h = self.bounds.size.height;
-    NSInteger count = (NSInteger)_items.count;
-    if (count <= 0 || w <= 1.0 || h <= 1.0) return;
-
-    _radius = 260.0;
-    CGFloat centerX = 64.0 + _radius;
-    CGFloat centerY = h * 0.46;
-    NSInteger focus = (NSInteger)lround(_position);
-    CGFloat fractional = _position - (CGFloat)focus;
-
-    for (NSInteger slot = 0; slot < LCWheelNodeCount; slot++) {
-        NSInteger k = slot - LCWheelSpan;
-        CGFloat delta = (CGFloat)k - fractional;
-        if (fabs(delta) > (CGFloat)LCWheelSpan + 0.5) {
-            _nodes[slot].hidden = YES;
-            continue;
-        }
-        NSInteger idx = [self normalizedIndex:focus + k count:count];
-        LCWheelItem *item = _items[idx];
-        UIView *node = _nodes[slot];
-        UIImageView *icon = _icons[slot];
-        UILabel *label = _labels[slot];
-        UIView *dot = _dots[slot];
-
-        node.hidden = NO;
-        node.tag = idx;
-
-        CGFloat angle = delta * _stepAngle;
-        CGFloat x = centerX - _radius * cos(angle);
-        CGFloat y = centerY + _radius * sin(angle);
-
-        CGFloat closeness = MAX(0.0, 1.0 - fabs(delta) / 3.4);
-        CGFloat scale = 0.55 + 0.57 * closeness * closeness;
-        node.center = CGPointMake(x, y);
-        node.transform = CGAffineTransformMakeScale(scale, scale);
-        node.alpha = 0.22 + 0.78 * closeness;
-        node.layer.zPosition = 100.0 - fabs(delta);
-
-        UIImage *image = item.app.icon ?: [UIImage systemImageNamed:@"app.fill"];
-        if (icon.image != image) icon.image = image;
-        icon.alpha = item.running ? 1.0 : 0.9;
-        BOOL isFocus = fabs(delta) < 0.35;
-        CGFloat labelWidth = MIN(180.0, MAX(120.0, w - 20.0));
-        label.frame = CGRectMake((76.0 - labelWidth) * 0.5, 58.0, labelWidth, 30.0);
-        label.hidden = !isFocus;
-        label.text = item.app.name;
-        label.alpha = isFocus ? 1.0 : 0.0;
-        dot.hidden = !item.running;
-        dot.backgroundColor = item.foreground
-            ? [UIColor colorWithRed:0.19 green:0.88 blue:0.47 alpha:1.0]
-            : [UIColor colorWithRed:0.30 green:0.72 blue:1.0 alpha:1.0];
-        icon.layer.borderColor = item.foreground
-            ? [UIColor colorWithRed:0.36 green:0.95 blue:0.58 alpha:0.95].CGColor
-            : [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
-        icon.layer.borderWidth = item.foreground ? 2.5 : (isFocus ? 1.2 : 0.5);
+- (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    LCWheelCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"LCWheelCell" forIndexPath:indexPath];
+    if (indexPath.item < (NSInteger)_items.count) {
+        [cell configureWithItem:_items[indexPath.item] focused:(indexPath.item == _focusIndex)];
     }
-    [self updateAccessibilityValue];
+    return cell;
 }
 
-- (NSInteger)focusIndex {
-    NSInteger count = (NSInteger)_items.count;
-    if (count <= 0) return 0;
-    return [self normalizedIndex:(NSInteger)lround(_position) count:count];
+- (void)refreshCells {
+    for (UICollectionViewCell *cell in _collection.visibleCells) {
+        NSIndexPath *path = [_collection indexPathForCell:cell];
+        if (!path || path.item >= (NSInteger)_items.count) continue;
+        if ([cell isKindOfClass:[LCWheelCell class]]) {
+            [(LCWheelCell *)cell configureWithItem:_items[path.item] focused:(path.item == _focusIndex)];
+        }
+    }
 }
 
 - (void)updateAccessibilityValue {
-    NSInteger count = (NSInteger)_items.count;
-    if (count <= 0) {
-        self.accessibilityValue = @"没有应用";
-        return;
-    }
-    LCWheelItem *item = _items[[self focusIndex]];
+    if (_items.count == 0) { self.accessibilityValue = @"没有应用"; return; }
+    LCWheelItem *item = _items[(NSUInteger)_focusIndex];
     self.accessibilityValue = [NSString stringWithFormat:@"%@，第 %ld 个，共 %ld 个",
-                               item.app.name ?: @"应用", (long)([self focusIndex] + 1), (long)count];
+                               item.app.name ?: @"应用", (long)(_focusIndex + 1), (long)_items.count];
 }
 
-- (void)emitFocusFeedbackIfNeeded {
-    NSInteger focus = [self focusIndex];
-    if (focus == _lastFocus) return;
-    _lastFocus = focus;
-    if (!UIAccessibilityIsReduceMotionEnabled()) {
-        [_selection selectionChanged];
-    }
+- (CGFloat)stride {
+    return LCWheelItemHeight + LCWheelSpacing;
 }
 
-- (void)startTicker {
-    [_ticker invalidate];
-    __weak typeof(self) weakSelf = self;
-    _ticker = [NSTimer scheduledTimerWithTimeInterval:(1.0 / 60.0) repeats:YES block:^(NSTimer *timer) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) { [timer invalidate]; return; }
-        [strongSelf tickSpring];
-    }];
-    [[NSRunLoop mainRunLoop] addTimer:_ticker forMode:NSRunLoopCommonModes];
+- (NSInteger)indexForOffset:(CGFloat)offset {
+    CGFloat raw = (offset + MAX(0.0, (CGRectGetHeight(_collection.bounds) - LCWheelItemHeight) * 0.5)) / [self stride];
+    NSInteger index = (NSInteger)lround(raw);
+    return MAX(0, MIN((NSInteger)_items.count - 1, index));
 }
 
-- (void)tickSpring {
-    CGFloat dt = 1.0 / 60.0;
-    CGFloat stiffness = 190.0;
-    CGFloat damping = 26.0;
-    CGFloat accel = (_target - _position) * stiffness - _velocity * damping;
-    _velocity += accel * dt;
-    _position += _velocity * dt;
-    if (fabs(_target - _position) < 0.0015 && fabs(_velocity) < 0.05) {
-        _position = _target;
-        [_ticker invalidate];
-        _ticker = nil;
-    }
-    [self layoutNodes];
-    [self emitFocusFeedbackIfNeeded];
+- (CGFloat)offsetForIndex:(NSInteger)index {
+    CGFloat centerInset = MAX(0.0, (CGRectGetHeight(_collection.bounds) - LCWheelItemHeight) * 0.5);
+    return (CGFloat)index * [self stride] - centerInset;
 }
 
-- (void)animateToIndex:(NSInteger)index {
-    NSInteger count = (NSInteger)_items.count;
-    if (count <= 0) return;
-    CGFloat current = _position;
-    NSInteger focus = (NSInteger)lround(current);
-    NSInteger delta = index - [self normalizedIndex:focus count:count];
-    if (delta > count / 2) delta -= count;
-    if (delta < -(count / 2)) delta += count;
-    _target = current + (CGFloat)delta;
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        _position = _target;
-        [self layoutNodes];
-        [self emitFocusFeedbackIfNeeded];
-        return;
-    }
-    [self startTicker];
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    NSInteger index = [self indexForOffset:scrollView.contentOffset.y];
+    if (index == _focusIndex) return;
+    _focusIndex = index;
+    [self refreshCells];
+    [self updateAccessibilityValue];
+    if (!UIAccessibilityIsReduceMotionEnabled()) [_selection selectionChanged];
 }
 
-- (void)handlePan:(UIPanGestureRecognizer *)gesture {
-    if (_items.count <= 0) return;
-    if (gesture.state == UIGestureRecognizerStateBegan) {
-        [_ticker invalidate];
-        _ticker = nil;
-        _velocity = 0;
-    }
-    CGPoint translation = [gesture translationInView:self];
-    CGFloat pointsPerStep = MAX(_radius * _stepAngle, 24.0);
-    _position -= translation.y / pointsPerStep;
-    [gesture setTranslation:CGPointZero inView:self];
-
-    if (gesture.state == UIGestureRecognizerStateEnded ||
-        gesture.state == UIGestureRecognizerStateCancelled) {
-        CGFloat velocity = -[gesture velocityInView:self].y / pointsPerStep;
-        if (UIAccessibilityIsReduceMotionEnabled()) {
-            _position = round(_position);
-            [self layoutNodes];
-            [self emitFocusFeedbackIfNeeded];
-            return;
-        }
-        _target = round(_position + velocity * 0.18);
-        [self startTicker];
-    } else {
-        [self layoutNodes];
-        [self emitFocusFeedbackIfNeeded];
-    }
+- (void)scrollViewWillEndDragging:(UIScrollView *)scrollView
+                     withVelocity:(CGPoint)velocity
+              targetContentOffset:(inout CGPoint *)targetContentOffset {
+    if (_items.count == 0) return;
+    CGFloat raw = (targetContentOffset->y + MAX(0.0, (CGRectGetHeight(_collection.bounds) - LCWheelItemHeight) * 0.5)) / [self stride];
+    CGFloat projected = raw + velocity.y * 0.18;
+    NSInteger index = MAX(0, MIN((NSInteger)_items.count - 1, (NSInteger)lround(projected)));
+    targetContentOffset->y = [self offsetForIndex:index];
 }
 
-- (void)handleTap:(UITapGestureRecognizer *)gesture {
-    CGPoint point = [gesture locationInView:self];
-    for (UIView *node in _nodes) {
-        if (node.hidden) continue;
-        if (!CGRectContainsPoint(node.frame, point)) continue;
-        NSInteger idx = node.tag;
-        if (idx == [self focusIndex]) {
-            LCWheelItem *item = _items[idx];
-            if (self.onSelectApp) self.onSelectApp(item.app);
-        } else {
-            [self animateToIndex:idx];
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.item == _focusIndex) {
+        if (self.onSelectApp && indexPath.item < (NSInteger)_items.count) {
+            self.onSelectApp(_items[indexPath.item].app);
         }
         return;
     }
+    [collectionView scrollToItemAtIndexPath:indexPath atScrollPosition:UICollectionViewScrollPositionCenteredVertically animated:YES];
 }
 
 - (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
     if (gesture.state != UIGestureRecognizerStateBegan) return;
-    CGPoint point = [gesture locationInView:self];
-    for (UIView *node in _nodes) {
-        if (node.hidden) continue;
-        if (!CGRectContainsPoint(node.frame, point)) continue;
-        LCWheelItem *item = _items[node.tag];
-        if (self.onLongPressApp) self.onLongPressApp(item.app);
-        return;
-    }
+    CGPoint point = [gesture locationInView:_collection];
+    NSIndexPath *path = [_collection indexPathForItemAtPoint:point];
+    if (!path || path.item >= (NSInteger)_items.count) return;
+    if (self.onLongPressApp) self.onLongPressApp(_items[path.item].app);
 }
 
 - (void)accessibilityIncrement {
-    [self animateToIndex:[self normalizedIndex:[self focusIndex] + 1 count:(NSInteger)_items.count]];
+    if (_items.count == 0) return;
+    NSInteger index = MIN((NSInteger)_items.count - 1, _focusIndex + 1);
+    [_collection setContentOffset:CGPointMake(0, [self offsetForIndex:index]) animated:YES];
 }
 
 - (void)accessibilityDecrement {
-    [self animateToIndex:[self normalizedIndex:[self focusIndex] - 1 count:(NSInteger)_items.count]];
+    if (_items.count == 0) return;
+    NSInteger index = MAX(0, _focusIndex - 1);
+    [_collection setContentOffset:CGPointMake(0, [self offsetForIndex:index]) animated:YES];
 }
 
 @end
