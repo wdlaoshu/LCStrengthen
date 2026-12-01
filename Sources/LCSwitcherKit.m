@@ -1836,8 +1836,8 @@ static void LCApplyScreenScaleNow(void) {
     CGFloat _radius;
 }
 
-static const NSInteger LCWheelSpan = 2;      // 焦点上下各显示 2 个
-static const NSInteger LCWheelNodeCount = 5;
+static const NSInteger LCWheelSpan = 3;      // 焦点两侧各显示 3 个
+static const NSInteger LCWheelNodeCount = 7;
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -1939,10 +1939,10 @@ static const NSInteger LCWheelNodeCount = 5;
     NSInteger count = (NSInteger)_items.count;
     if (count <= 0 || w <= 1.0 || h <= 1.0) return;
 
-    // 竖排：焦点固定在左侧列，图标上下滑动
-    CGFloat columnX = MIN(w * 0.42, 96.0);
-    CGFloat focusY = h * 0.45;
-    CGFloat stepY = 84.0;
+    // 1.5.1 的弧形：圆心在画布右侧外，焦点在左侧
+    _radius = 260.0;
+    CGFloat centerX = 64.0 + _radius;
+    CGFloat centerY = h * 0.46;
     NSInteger focus = (NSInteger)lround(_position);
     CGFloat fractional = _position - (CGFloat)focus;
 
@@ -1963,8 +1963,9 @@ static const NSInteger LCWheelNodeCount = 5;
         node.hidden = NO;
         node.tag = idx;
 
-        CGFloat x = columnX;
-        CGFloat y = focusY + delta * stepY;
+        CGFloat angle = delta * _stepAngle;
+        CGFloat x = centerX - _radius * cos(angle);
+        CGFloat y = centerY + _radius * sin(angle);
 
         CGFloat closeness = MAX(0.0, 1.0 - fabs(delta) / 3.4);
         CGFloat scale = 0.55 + 0.57 * closeness * closeness;
@@ -2241,6 +2242,20 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _borderMaskLayer.path = [UIBezierPath bezierPathWithRoundedRect:borderRect cornerRadius:31.5].CGPath;
     self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:32.0].CGPath;
     _blurMaskLayer.frame = _blurView.bounds;
+    if (_wheelChrome) {
+        // 用 transform 把底部 Dock 挪到右侧竖排位置：Auto Layout 只改 center/bounds，
+        // 不会覆盖 transform，所以每次布局重算一次位移即可。
+        [_bottomDockContainer.superview layoutIfNeeded];
+        CGRect dockRect = [self convertRect:_bottomDockContainer.bounds fromView:_bottomDockContainer];
+        CGFloat targetCenterY = CGRectGetHeight(self.bounds) * 0.30;
+        CGFloat targetRight = CGRectGetWidth(self.bounds) - 18.0;
+        CGFloat dx = targetRight - CGRectGetMaxX(dockRect);
+        CGFloat dy = targetCenterY - CGRectGetMidY(dockRect);
+        _bottomDockContainer.transform = CGAffineTransformMakeTranslation(dx, dy);
+    } else {
+        _bottomDockContainer.transform = CGAffineTransformIdentity;
+    }
+
     CGFloat wheelHeight;
     if (_wheelChrome) {
         // 贴边轮盘：竖向功能栏约 208pt，上面都留给轮盘
@@ -2249,8 +2264,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         CGFloat controlsTop = _controlsPanel.frame.origin.y > 40.0 ? _controlsPanel.frame.origin.y : CGRectGetHeight(self.bounds) - 88.0;
         wheelHeight = MAX(120.0, controlsTop - 14.0);
     }
-    CGFloat wheelWidth = _wheelChrome ? MAX(80.0, CGRectGetWidth(self.bounds) - 64.0)
-                                      : MAX(0.0, CGRectGetWidth(self.bounds) - 8.0);
+    CGFloat wheelWidth = MAX(0.0, CGRectGetWidth(self.bounds) - 8.0);
     _wheelView.frame = CGRectMake(4.0, 6.0, wheelWidth, wheelHeight);
     [CATransaction commit];
 }
