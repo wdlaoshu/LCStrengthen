@@ -2217,6 +2217,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     UIStackView *_stackView;
     LCSwitcherWheelView *_wheelView;
     UIView *_blurClipView;
+    UIView *_blurVMaskView;
     CAGradientLayer *_blurHMask;
     CAGradientLayer *_blurVMask;
     UIColor *_glassBaseColor;
@@ -2244,15 +2245,16 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _borderMaskLayer.path = [UIBezierPath bezierPathWithRoundedRect:borderRect cornerRadius:31.5].CGPath;
     self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:32.0].CGPath;
     _blurClipView.frame = _contentContainerView.bounds;
+    _blurVMaskView.frame = _blurClipView.bounds;
     _blurHMask.frame = _blurClipView.bounds;
-    _blurVMask.frame = _blurView.bounds;
+    _blurVMask.frame = _blurVMaskView.bounds;
     if (_wheelChrome) {
         // 用 transform 把底部 Dock 挪到右侧竖排位置：Auto Layout 只改 center/bounds，
         // 不会覆盖 transform，所以每次布局重算一次位移即可。
         [_bottomDockContainer.superview layoutIfNeeded];
         CGRect dockRect = [self convertRect:_bottomDockContainer.bounds fromView:_bottomDockContainer];
-        CGFloat targetCenterY = CGRectGetHeight(self.bounds) * 0.44;
-        CGFloat targetRight = CGRectGetWidth(self.bounds) - 18.0;
+        CGFloat targetCenterY = CGRectGetHeight(self.bounds) * 0.46;
+        CGFloat targetRight = CGRectGetWidth(self.bounds) - 10.0;
         CGFloat dx = targetRight - CGRectGetMaxX(dockRect);
         CGFloat dy = targetCenterY - CGRectGetMidY(dockRect);
         _bottomDockContainer.transform = CGAffineTransformMakeTranslation(dx, dy);
@@ -2313,9 +2315,15 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurClipView.userInteractionEnabled = NO;
     [_contentContainerView addSubview:_blurClipView];
     [_blurView removeFromSuperview];
-    _blurView.frame = _blurClipView.bounds;
+
+    _blurVMaskView = [[UIView alloc] initWithFrame:_blurClipView.bounds];
+    _blurVMaskView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _blurVMaskView.userInteractionEnabled = NO;
+    [_blurClipView addSubview:_blurVMaskView];
+
+    _blurView.frame = _blurVMaskView.bounds;
     _blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [_blurClipView addSubview:_blurView];
+    [_blurVMaskView addSubview:_blurView];
 
     _blurHMask = [CAGradientLayer layer];
     _blurHMask.colors = @[
@@ -2323,7 +2331,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         (__bridge id)[UIColor blackColor].CGColor,
         (__bridge id)[UIColor blackColor].CGColor
     ];
-    _blurHMask.locations = @[@0.0, @0.72, @1.0];
+    _blurHMask.locations = @[@0.0, @0.82, @1.0];
     _blurHMask.startPoint = CGPointMake(0.0, 0.5);
     _blurHMask.endPoint = CGPointMake(1.0, 0.5);
 
@@ -2334,7 +2342,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         (__bridge id)[UIColor blackColor].CGColor,
         (__bridge id)[UIColor clearColor].CGColor
     ];
-    _blurVMask.locations = @[@0.0, @0.26, @0.74, @1.0];
+    _blurVMask.locations = @[@0.0, @0.30, @0.70, @1.0];
     _blurVMask.startPoint = CGPointMake(0.5, 0.0);
     _blurVMask.endPoint = CGPointMake(0.5, 1.0);
 
@@ -2791,7 +2799,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurView.hidden = NO;
     _blurClipView.hidden = NO;
     _blurClipView.layer.mask = wheel ? _blurHMask : nil;
-    _blurView.layer.mask = wheel ? _blurVMask : nil;
+    _blurVMaskView.layer.mask = wheel ? _blurVMask : nil;
 }
 
 - (void)applyWheelControls:(BOOL)wheel {
