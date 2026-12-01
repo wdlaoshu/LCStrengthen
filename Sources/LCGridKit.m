@@ -36,6 +36,42 @@ static NSString *const LGIconScale = @"LCGridLayout.iconScale";
 static NSString *const LGAppearance = @"LCGridLayout.appearance";
 static NSString *const LGDimAlpha = @"LCStrengthen.dimAlpha";
 
+// 匿名使用统计：每次冷启动最多上报一次（随机安装 ID + 版本 + 日期），
+// 服务端只按 (日期, 安装 ID) 去重计数，不存 IP、不存机型。
+static NSString *const LGStatsEndpoint = @"https://lcstrengthen-stats.wdlaoshu.workers.dev";
+static NSString *const LGStatsEnabledKey = @"LCStrengthen.stats.enabled";
+static NSString *const LGStatsInstallKey = @"LCStrengthen.stats.install";
+static NSString *const LGStatsLastDayKey = @"LCStrengthen.stats.lastDay";
+static NSString *const LGStatsTodayKey = @"LCStrengthen.stats.today";
+static NSString *const LGStatsTotalKey = @"LCStrengthen.stats.total";
+
+static BOOL LGStatsEnabled(void) {
+    id value = [NSUserDefaults.standardUserDefaults objectForKey:LGStatsEnabledKey];
+    return value == nil ? YES : [value boolValue];
+}
+
+static NSString *LGStatsIdentifier(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *identifier = [defaults stringForKey:LGStatsInstallKey];
+    if (![identifier isKindOfClass:NSString.class] || identifier.length < 8) {
+        identifier = NSUUID.UUID.UUIDString.lowercaseString;
+        [defaults setObject:identifier forKey:LGStatsInstallKey];
+        [defaults synchronize];
+    }
+    return identifier;
+}
+
+static NSString *LGStatsLocalDay(void) {
+    static NSDateFormatter *formatter;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        formatter = [NSDateFormatter new];
+        formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        formatter.dateFormat = @"yyyy-MM-dd";
+    });
+    return [formatter stringFromDate:NSDate.date];
+}
+
 // 背景压暗强度：0 表示不压暗，0.6 已经很重；默认沿用旧的 35%。
 static CGFloat LGDimAlphaValue(void) {
     id value = [NSUserDefaults.standardUserDefaults objectForKey:LGDimAlpha];
@@ -436,6 +472,39 @@ static NSString *LGUpdateInstalledPath(void) {
     }
     if ([directory.lastPathComponent isEqualToString:@"Tweaks"]) return path;
     return nil;
+}
+
+static void LGStatsReport(BOOL force) {
+    if (!LGStatsEnabled()) return;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *day = LGStatsLocalDay();
+    if (!force && [[defaults stringForKey:LGStatsLastDayKey] isEqualToString:day]) return;
+
+    NSURLComponents *components = [NSURLComponents componentsWithString:
+        [LGStatsEndpoint stringByAppendingString:@"/ping"]];
+    components.queryItems = @[
+        [NSURLQueryItem queryItemWithName:@"id" value:LGStatsIdentifier()],
+        [NSURLQueryItem queryItemWithName:@"v" value:LGInstalledVersion()],
+        [NSURLQueryItem queryItemWithName:@"d" value:day],
+    ];
+    if (!components.URL) return;
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:components.URL];
+    request.timeoutInterval = 8.0;
+    [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error || !data.length) return;
+        id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![json isKindOfClass:NSDictionary.class]) return;
+        NSNumber *today = json[@"today"], *total = json[@"total"];
+        if (![today isKindOfClass:NSNumber.class]) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSUserDefaults *store = NSUserDefaults.standardUserDefaults;
+            [store setObject:today forKey:LGStatsTodayKey];
+            if ([total isKindOfClass:NSNumber.class]) [store setObject:total forKey:LGStatsTotalKey];
+            [store setObject:day forKey:LGStatsLastDayKey];
+            [store synchronize];
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"LCStrengthenStatsDidChange" object:nil];
+        });
+    }] resume];
 }
 
 @interface LGUpdateChecker : NSObject
@@ -1701,6 +1770,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     LGSheetActionCheckUpdate,
     LGSheetActionDimAlpha,
     LGSheetActionResetSettings,
+    LGSheetActionToggleStats,
 };
 
 // Grouped card layout instead of a tall action sheet: every setting is one row
@@ -1718,9 +1788,12 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 @property(nonatomic) BOOL hasBackground;
 @property(nonatomic) CGFloat iconScale;
 @property(nonatomic) CGFloat dimAlpha;
+@property(nonatomic) BOOL statsEnabled;
+@property(nonatomic) NSInteger statsToday;
 @property(nonatomic) UIUserInterfaceStyle appearance;
 @property(nonatomic, strong) UILabel *iconScaleLabel;
 @property(nonatomic, strong) UILabel *dimAlphaLabel;
+@property(nonatomic, strong) UILabel *statsLabel;
 @property(nonatomic, strong) UILabel *hapticStatus;
 // Native list mode shows a trimmed sheet: grid settings are meaningless while the
 // grid is not on screen, only the switch back matters.
@@ -4082,6 +4155,10 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     sheet.hasBackground = self.backgroundView.image != nil;
     sheet.iconScale = LGClampedIconScale([NSUserDefaults.standardUserDefaults doubleForKey:LGIconScale]);
     sheet.dimAlpha = LGDimAlphaValue();
+    sheet.statsEnabled = LGStatsEnabled();
+    sheet.statsToday = [NSUserDefaults.standardUserDefaults integerForKey:LGStatsTodayKey];
+    // 打开设置时顺手刷新一次（服务端按天去重，重复上报不会把数字抬高）。
+    LGStatsReport(YES);
     sheet.appearance = LGPreferredAppearance();
     sheet.overrideUserInterfaceStyle = self.overrideUserInterfaceStyle;
     __weak typeof(self) weakSelf = self;
@@ -4111,6 +4188,14 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
             CGFloat alpha = fmin(0.6, fmax(0.0, value));
             [NSUserDefaults.standardUserDefaults setDouble:alpha forKey:LGDimAlpha];
             self.dimView.backgroundColor = [UIColor colorWithWhite:0 alpha:alpha];
+            break;
+        }
+        case LGSheetActionToggleStats: {
+            BOOL on = value > 0;
+            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+            [defaults setBool:on forKey:LGStatsEnabledKey];
+            [defaults synchronize];
+            if (on) LGStatsReport(YES);
             break;
         }
         case LGSheetActionResetSettings: {
@@ -4722,6 +4807,9 @@ __attribute__((constructor)) static void LGInitialize(void) {
             // LCSwitcher-style check: 6h between successful checks, 15min retry after
             // a failure, never while the host is in the background.
             [LGUpdateChecker scheduleAutomaticCheckIfNeeded];
+            // 匿名统计：等过了冷启动最忙的几秒再发，失败静默。
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ LGStatsReport(NO); });
             // Polling is now only a safety net: the appearance hooks do the real
             // mount before the first frame. The tick still matters for pages that
             // never go through viewWillAppear (SwiftUI rebuilding the page under a
@@ -4900,6 +4988,30 @@ __attribute__((constructor)) static void LGInitialize(void) {
     [root addArrangedSubview:[self groupTitle:@"诊断"]];
     [root setCustomSpacing:6 afterView:root.arrangedSubviews.lastObject];
 
+    // 使用人数：服务端只按 (日期, 随机安装 ID) 去重，设置页展示当天与累计。
+    self.statsLabel = [UILabel new];
+    self.statsLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    self.statsLabel.textColor = UIColor.secondaryLabelColor;
+    [self.statsLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    NSInteger cachedTotal = [NSUserDefaults.standardUserDefaults integerForKey:LGStatsTotalKey];
+    if (!self.statsEnabled) {
+        self.statsLabel.text = @"已关闭";
+    } else if (self.statsToday > 0) {
+        self.statsLabel.text = [NSString stringWithFormat:@"今日 %ld 人 · 累计 %ld",
+                                (long)self.statsToday, (long)cachedTotal];
+    } else {
+        self.statsLabel.text = @"统计中…";
+    }
+    UISwitch *statsSwitch = [UISwitch new];
+    statsSwitch.on = self.statsEnabled;
+    [statsSwitch addTarget:self action:@selector(statsToggled:) forControlEvents:UIControlEventValueChanged];
+    [root addArrangedSubview:[self cardWithRows:@[
+        [self rowWithTitle:@"使用人数" control:self.statsLabel],
+        [self separator],
+        [self rowWithTitle:@"匿名使用统计" control:statsSwitch],
+    ]]];
+    [root setCustomSpacing:6 afterView:root.arrangedSubviews.lastObject];
+
     UILabel *versionLabel = [UILabel new];
     versionLabel.text = [NSString stringWithFormat:@"v%@", LGInstalledVersion()];
     versionLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -5059,6 +5171,15 @@ __attribute__((constructor)) static void LGInitialize(void) {
 - (void)updateDimAlphaLabel:(UISlider *)slider {
     self.dimAlphaLabel.text = [NSString stringWithFormat:@"背景压暗 · %ld%%", (long)lround(slider.value * 100)];
     slider.accessibilityValue = [NSString stringWithFormat:@"%ld%%", (long)lround(slider.value * 100)];
+}
+- (void)statsToggled:(UISwitch *)sender {
+    self.statsEnabled = sender.isOn;
+    if (self.handler) self.handler(LGSheetActionToggleStats, sender.isOn ? 1 : 0);
+    if (!sender.isOn) {
+        self.statsLabel.text = @"已关闭";
+    } else {
+        self.statsLabel.text = @"统计中…";
+    }
 }
 - (void)dimAlphaChanged:(UISlider *)slider {
     CGFloat value = round(slider.value * 100) / 100;
