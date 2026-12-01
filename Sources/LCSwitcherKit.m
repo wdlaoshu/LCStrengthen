@@ -1836,8 +1836,8 @@ static void LCApplyScreenScaleNow(void) {
     CGFloat _radius;
 }
 
-static const NSInteger LCWheelSpan = 4;      // 焦点两侧各显示 4 个
-static const NSInteger LCWheelNodeCount = 9;
+static const NSInteger LCWheelSpan = 3;      // 焦点两侧各显示 3 个
+static const NSInteger LCWheelNodeCount = 7;
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -1939,7 +1939,7 @@ static const NSInteger LCWheelNodeCount = 9;
     NSInteger count = (NSInteger)_items.count;
     if (count <= 0 || w <= 1.0 || h <= 1.0) return;
 
-    _radius = MAX(w * 0.62, 150.0);
+    _radius = 260.0;
     CGFloat centerX = w * 0.42 + _radius;
     CGFloat centerY = h * 0.42;
     NSInteger focus = (NSInteger)lround(_position);
@@ -1966,7 +1966,7 @@ static const NSInteger LCWheelNodeCount = 9;
         CGFloat x = centerX - _radius * cos(angle);
         CGFloat y = centerY + _radius * sin(angle);
 
-        CGFloat closeness = MAX(0.0, 1.0 - fabs(delta) / 4.2);
+        CGFloat closeness = MAX(0.0, 1.0 - fabs(delta) / 3.4);
         CGFloat scale = 0.60 + 0.40 * closeness * closeness;
         node.center = CGPointMake(x, y);
         node.transform = CGAffineTransformMakeScale(scale, scale);
