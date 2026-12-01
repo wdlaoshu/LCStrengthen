@@ -463,6 +463,9 @@ static void LCReleaseModalHostWindowIfUnused(void);
 - (void)handleBeadAlwaysVisibleChanged:(UISwitch *)sender {
     _beadAlwaysVisible = sender.isOn;
     [self persistConfig];
+    if (sender.isOn) {
+        [LCSwitcher setupIfNeeded];
+    }
 }
 
 - (void)handleBeadScaleChanged:(UISlider *)slider {
@@ -1627,11 +1630,22 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     // 单开模式完全交还给 LC 和 App：不挂微珠/抽屉，也不改旋转、缩放、全屏。
     // 插件只在宿主多任务模式下接管。
     if ([self isContainerGuestRunning]) return;
-    if (!gIsMultitaskHostMode) return;
+    // 常驻显示打开时，即使还没进过多任务（gIsMultitaskHostMode == NO）也要挂载微珠，
+    // 否则必须点开一个应用再关掉，覆盖层才会被创建。
+    if (!gIsMultitaskHostMode && !LCSharedBeadAlwaysVisible()) return;
 
     // 门禁 3：遵循用户单任务快捷切换开关设置 (默认开启)
     id enabledVal = [[NSUserDefaults standardUserDefaults] objectForKey:@"GnoixContainer_SingleTaskQuickSwitcher"];
     if (enabledVal && ![enabledVal boolValue]) return;
+
+    if (!gIsMultitaskHostMode) {
+        // 这里只为「常驻显示」挂微珠：没有运行中的应用，不装旋转/缩放 Hook，
+        // 直接创建覆盖层，免得冷启动要等一次多任务往返。
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[self sharedManager] performSetup];
+        });
+        return;
+    }
 
     // 仅在单任务模式下安装旋转/窗口缩放 Hook（多任务宿主模式绝不干涉 LC 自身窗口与方向）
     if (!gIsMultitaskHostMode) {
