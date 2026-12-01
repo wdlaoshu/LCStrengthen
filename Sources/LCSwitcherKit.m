@@ -1846,7 +1846,7 @@ static const NSInteger LCWheelNodeCount = 9;
         self.isAccessibilityElement = YES;
         self.accessibilityTraits = UIAccessibilityTraitAdjustable;
         self.accessibilityLabel = @"应用轮盘";
-        _stepAngle = 0.26;   // ≈15°，抽屉窄，角度太大两端会顶出面板
+        _stepAngle = 0.20;   // ≈11.5°
         _selection = [UISelectionFeedbackGenerator new];
         [self buildNodes];
 
@@ -1939,9 +1939,9 @@ static const NSInteger LCWheelNodeCount = 9;
     NSInteger count = (NSInteger)_items.count;
     if (count <= 0 || w <= 1.0 || h <= 1.0) return;
 
-    _radius = MAX(w * 0.62, 150.0);
-    CGFloat centerX = w * 0.42 + _radius;
-    CGFloat centerY = h * 0.42;
+    _radius = 300.0;
+    CGFloat centerX = 56.0 + _radius;
+    CGFloat centerY = h * 0.45;
     NSInteger focus = (NSInteger)lround(_position);
     CGFloat fractional = _position - (CGFloat)focus;
 
@@ -1967,7 +1967,7 @@ static const NSInteger LCWheelNodeCount = 9;
         CGFloat y = centerY + _radius * sin(angle);
 
         CGFloat closeness = MAX(0.0, 1.0 - fabs(delta) / 4.2);
-        CGFloat scale = 0.60 + 0.40 * closeness * closeness;
+        CGFloat scale = 0.72 + 0.28 * closeness * closeness;
         node.center = CGPointMake(x, y);
         node.transform = CGAffineTransformMakeScale(scale, scale);
         node.alpha = 0.16 + 0.84 * closeness;
@@ -2213,6 +2213,11 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     UIScrollView *_scrollView;
     UIStackView *_stackView;
     LCSwitcherWheelView *_wheelView;
+    CAGradientLayer *_blurMaskLayer;
+    UIColor *_glassBaseColor;
+    UIVisualEffectView *_dockBlurView;
+    NSLayoutConstraint *_dockHeightConstraint;
+    BOOL _wheelChrome;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -2233,10 +2238,18 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     CGRect borderRect = CGRectInset(_contentContainerView.bounds, 0.5, 0.5);
     _borderMaskLayer.path = [UIBezierPath bezierPathWithRoundedRect:borderRect cornerRadius:31.5].CGPath;
     self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:32.0].CGPath;
-    CGFloat controlsTop = _controlsPanel.frame.origin.y > 40.0 ? _controlsPanel.frame.origin.y : CGRectGetHeight(self.bounds) - 88.0;
+    _blurMaskLayer.frame = _blurView.bounds;
+    CGFloat wheelHeight;
+    if (_wheelChrome) {
+        // 贴边轮盘：竖向功能栏约 208pt，上面都留给轮盘
+        wheelHeight = MAX(220.0, CGRectGetHeight(self.bounds) - 226.0);
+    } else {
+        CGFloat controlsTop = _controlsPanel.frame.origin.y > 40.0 ? _controlsPanel.frame.origin.y : CGRectGetHeight(self.bounds) - 88.0;
+        wheelHeight = MAX(120.0, controlsTop - 14.0);
+    }
     _wheelView.frame = CGRectMake(4.0, 6.0,
                                   MAX(0.0, CGRectGetWidth(self.bounds) - 8.0),
-                                  MAX(120.0, controlsTop - 14.0));
+                                  wheelHeight);
     [CATransaction commit];
 }
 
@@ -2254,7 +2267,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _contentContainerView.clipsToBounds = YES;
     // 原先是写死的深色底（0.06/0.07/0.11 @24%），浅色模式下像蒙了一层灰。
     // 现在按明暗模式取值；打开“降低透明度”时改用不透明底，避免文字糊在壁纸上。
-    _contentContainerView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+    _glassBaseColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
         BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
         if (UIAccessibilityIsReduceTransparencyEnabled()) {
             return dark ? [UIColor colorWithWhite:0.10 alpha:0.98] : [UIColor colorWithWhite:0.97 alpha:0.98];
@@ -2262,6 +2275,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         return dark ? [UIColor colorWithRed:0.06 green:0.07 blue:0.11 alpha:0.24]
                     : [UIColor colorWithWhite:1.0 alpha:0.42];
     }];
+    _contentContainerView.backgroundColor = _glassBaseColor;
     _contentContainerView.layer.cornerRadius = 32.0;
     _contentContainerView.layer.cornerCurve = kCACornerCurveContinuous;
     [self addSubview:_contentContainerView];
@@ -2271,6 +2285,18 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurView.frame = _contentContainerView.bounds;
     _blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [_contentContainerView addSubview:_blurView];
+
+    // 贴边轮盘用：上下渐隐的模糊带，而不是一块方形玻璃
+    _blurMaskLayer = [CAGradientLayer layer];
+    _blurMaskLayer.colors = @[
+        (__bridge id)[UIColor clearColor].CGColor,
+        (__bridge id)[UIColor blackColor].CGColor,
+        (__bridge id)[UIColor blackColor].CGColor,
+        (__bridge id)[UIColor clearColor].CGColor
+    ];
+    _blurMaskLayer.locations = @[@0.0, @0.14, @0.86, @1.0];
+    _blurMaskLayer.startPoint = CGPointMake(0.5, 0.0);
+    _blurMaskLayer.endPoint = CGPointMake(0.5, 1.0);
 
     // Liquid Glass 顶部斜向漫反射高光层
     _glassSheenLayer = [CAGradientLayer layer];
@@ -2517,6 +2543,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _bottomDockContainer.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
     _bottomDockContainer.clipsToBounds = YES;
     UIVisualEffectView *dockBlur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+    _dockBlurView = dockBlur;
     dockBlur.frame = _bottomDockContainer.bounds;
     dockBlur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [_bottomDockContainer addSubview:dockBlur];
@@ -2530,8 +2557,9 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _bottomButtonsStack.distribution = UIStackViewDistributionFillEqually;
     [_bottomDockContainer addSubview:_bottomButtonsStack];
 
+    _dockHeightConstraint = [_bottomDockContainer.heightAnchor constraintEqualToConstant:48.0];
     [NSLayoutConstraint activateConstraints:@[
-        [_bottomDockContainer.heightAnchor constraintEqualToConstant:48.0],
+        _dockHeightConstraint,
         [_bottomButtonsStack.leadingAnchor constraintEqualToAnchor:_bottomDockContainer.leadingAnchor constant:6.0],
         [_bottomButtonsStack.trailingAnchor constraintEqualToAnchor:_bottomDockContainer.trailingAnchor constant:-6.0],
         [_bottomButtonsStack.topAnchor constraintEqualToAnchor:_bottomDockContainer.topAnchor constant:5.0],
@@ -2553,6 +2581,9 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
                                                             tint:[UIColor colorWithRed:0.68 green:0.65 blue:1.0 alpha:1.0]
                                                        titleLabel:&_scaleActionTitleLabel
                                                            action:@selector(handleToggleScalePopover)];
+    UILongPressGestureRecognizer *scaleLP = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleScaleLongPress:)];
+    scaleLP.minimumPressDuration = 0.6;
+    [_scaleActionButton addGestureRecognizer:scaleLP];
     [_bottomButtonsStack addArrangedSubview:_scaleActionButton];
 
     _pipActionButton = [self createBottomActionButtonWithSymbol:@"pip.enter"
@@ -2710,6 +2741,49 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _pipActionTitleLabel.text = active ? @"退出画中画" : @"画中画";
 }
 
+- (void)applyWheelChrome:(BOOL)wheel {
+    if (_wheelChrome == wheel) return;
+    _wheelChrome = wheel;
+    _contentContainerView.layer.cornerRadius = wheel ? 0.0 : 32.0;
+    _contentContainerView.backgroundColor = wheel ? UIColor.clearColor : _glassBaseColor;
+    self.layer.shadowOpacity = wheel ? 0.0 : 0.42;
+    _borderGradientLayer.hidden = wheel;
+    _blurView.layer.mask = wheel ? _blurMaskLayer : nil;
+}
+
+- (void)applyWheelControls:(BOOL)wheel {
+    if (wheel) {
+        _bottomDockContainer.backgroundColor = UIColor.clearColor;
+        _bottomDockContainer.layer.borderWidth = 0.0;
+        _dockBlurView.hidden = YES;
+        _bottomButtonsStack.axis = UILayoutConstraintAxisVertical;
+        _bottomButtonsStack.alignment = UIStackViewAlignmentTrailing;
+        _bottomButtonsStack.distribution = UIStackViewDistributionFill;
+        _bottomButtonsStack.spacing = 8.0;
+        _dockHeightConstraint.constant = 4.0 * 46.0 + 3.0 * 8.0;
+        _pipActionButton.hidden = YES;
+        _rotateActionButton.hidden = YES;
+    } else {
+        _bottomDockContainer.backgroundColor = [UIColor colorWithRed:0.07 green:0.08 blue:0.12 alpha:0.62];
+        _bottomDockContainer.layer.borderWidth = 0.65;
+        _dockBlurView.hidden = NO;
+        _bottomButtonsStack.axis = UILayoutConstraintAxisHorizontal;
+        _bottomButtonsStack.alignment = UIStackViewAlignmentCenter;
+        _bottomButtonsStack.distribution = UIStackViewDistributionFillEqually;
+        _bottomButtonsStack.spacing = 4.0;
+        _dockHeightConstraint.constant = 48.0;
+        _pipActionButton.hidden = NO;
+        _rotateActionButton.hidden = NO;
+    }
+    [self setNeedsLayout];
+}
+
+- (void)handleScaleLongPress:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        [self handlePiPRowTapped];
+    }
+}
+
 - (void)reloadWithApps:(NSArray<LCSwitcherAppInfo *> *)apps runningFolder:(NSString *)runningFolder foregroundUUID:(nullable NSString *)foregroundUUID runningUUIDs:(nullable NSSet<NSString *> *)runningUUIDs {
     for (UIView *sub in [_stackView.arrangedSubviews copy]) {
         [_stackView removeArrangedSubview:sub];
@@ -2791,11 +2865,15 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         }
         _scrollView.hidden = YES;
         _wheelView.hidden = NO;
+        [self applyWheelChrome:YES];
+        [self applyWheelControls:YES];
         [_wheelView setItems:items];
         return;
     }
     _scrollView.hidden = NO;
     _wheelView.hidden = YES;
+    [self applyWheelChrome:NO];
+    [self applyWheelControls:NO];
     NSUInteger count = orderedApps.count;
 
     if (columns == 1) {
