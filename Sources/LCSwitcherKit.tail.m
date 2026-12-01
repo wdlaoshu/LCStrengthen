@@ -296,7 +296,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
             menuBtn.menu = [UIMenu menuWithTitle:@"" children:actions];
             [menuBtn sizeToFit];
             cell.accessoryView = menuBtn;
-        } else {
+        } else if (indexPath.row == 2) {
             UIStackView *vStack = [[UIStackView alloc] init];
             vStack.axis = UILayoutConstraintAxisVertical;
             vStack.spacing = 6.0;
@@ -331,8 +331,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
                 [vStack.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
                 [vStack.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0]
             ]];
-        }
-        if (indexPath.row == 3) {
+        } else {
             UIStackView *vStack = [[UIStackView alloc] init];
             vStack.axis = UILayoutConstraintAxisVertical;
             vStack.spacing = 6.0;
