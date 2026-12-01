@@ -2225,6 +2225,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     UIView *_blurClipView;
     UIView *_blurVMaskView;
     CALayer *_blurRingMask;
+    UIView *_wheelGlowView;
     CGSize _ringMaskSize;
     CGPoint _ringMaskCenter;
     CAGradientLayer *_blurHMask;
@@ -2258,7 +2259,14 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurHMask.frame = _blurClipView.bounds;
     _blurVMask.frame = _blurVMaskView.bounds;
     if (_wheelChrome) {
-        [self updateBlurRingMask];
+        CGPoint center = [self wheelCenterInSelf];
+        CGFloat glowSize = 620.0;
+        _wheelGlowView.frame = CGRectMake(center.x - glowSize * 0.5,
+                                          center.y - glowSize * 0.5,
+                                          glowSize, glowSize);
+        if ([_wheelGlowView.layer.sublayers.firstObject isKindOfClass:[CAGradientLayer class]]) {
+            ((CAGradientLayer *)_wheelGlowView.layer.sublayers.firstObject).frame = _wheelGlowView.bounds;
+        }
     }
     if (_wheelChrome) {
         // 用 transform 把底部 Dock 挪到右侧竖排位置：Auto Layout 只改 center/bounds，
@@ -2381,6 +2389,23 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _scrollView.alwaysBounceVertical = YES;
     _scrollView.contentInset = UIEdgeInsetsMake(14.0, 0.0, 76.0, 0.0);
     [_contentContainerView addSubview:_scrollView];
+
+    _wheelGlowView = [[UIView alloc] initWithFrame:CGRectZero];
+    _wheelGlowView.userInteractionEnabled = NO;
+    _wheelGlowView.hidden = YES;
+    CAGradientLayer *glow = [CAGradientLayer layer];
+    glow.type = kCAGradientLayerRadial;
+    glow.colors = @[
+        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.42].CGColor,
+        (__bridge id)[UIColor colorWithWhite:0.0 alpha:0.30].CGColor,
+        (__bridge id)[UIColor clearColor].CGColor
+    ];
+    glow.locations = @[@0.0, @0.55, @1.0];
+    glow.startPoint = CGPointMake(0.5, 0.5);
+    glow.endPoint = CGPointMake(1.0, 0.5);
+    [_wheelGlowView.layer addSublayer:glow];
+    _wheelGlowView.tag = 8801;
+    [_contentContainerView addSubview:_wheelGlowView];
 
     _wheelView = [[LCSwitcherWheelView alloc] initWithFrame:CGRectZero];
     _wheelView.hidden = YES;
@@ -2875,8 +2900,10 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _borderGradientLayer.hidden = wheel;
     _blurView.hidden = NO;
     _blurClipView.hidden = NO;
-    _blurClipView.layer.mask = wheel ? _blurRingMask : nil;
+    // 轮盘模式不再用毛玻璃：改用独立的径向渐变光晕，避免遮罩错位和残留
+    _blurClipView.hidden = wheel;
     _blurVMaskView.layer.mask = nil;
+    _wheelGlowView.hidden = !wheel;
 }
 
 - (void)applyWheelControls:(BOOL)wheel {
