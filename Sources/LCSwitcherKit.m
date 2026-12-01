@@ -2226,6 +2226,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     UIView *_blurVMaskView;
     CALayer *_blurRingMask;
     UIView *_wheelGlowView;
+    UIView *_wheelBackdrop;
     CGSize _ringMaskSize;
     CGPoint _ringMaskCenter;
     CAGradientLayer *_blurHMask;
@@ -2258,8 +2259,17 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _blurVMaskView.frame = _blurClipView.bounds;
     _blurHMask.frame = _blurClipView.bounds;
     _blurVMask.frame = _blurVMaskView.bounds;
+
+    _contentContainerView.backgroundColor = _wheelChrome ? UIColor.clearColor : _glassBaseColor;
+    _contentContainerView.layer.cornerRadius = _wheelChrome ? 0.0 : 32.0;
+    _blurClipView.hidden = _wheelChrome;
+    _wheelGlowView.hidden = !_wheelChrome;
+    _wheelBackdrop.hidden = !_wheelChrome;
+
     if (_wheelChrome) {
         CGPoint center = [self wheelCenterInSelf];
+        _wheelBackdrop.frame = self.bounds;
+        [_contentContainerView sendSubviewToBack:_wheelBackdrop];
         CGFloat glowSize = 620.0;
         _wheelGlowView.frame = CGRectMake(center.x - glowSize * 0.5,
                                           center.y - glowSize * 0.5,
@@ -2389,6 +2399,13 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _scrollView.alwaysBounceVertical = YES;
     _scrollView.contentInset = UIEdgeInsetsMake(14.0, 0.0, 76.0, 0.0);
     [_contentContainerView addSubview:_scrollView];
+
+    _wheelBackdrop = [[UIView alloc] initWithFrame:CGRectZero];
+    _wheelBackdrop.backgroundColor = UIColor.clearColor;
+    _wheelBackdrop.hidden = YES;
+    UITapGestureRecognizer *backdropTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleWheelBackdropTap)];
+    [_wheelBackdrop addGestureRecognizer:backdropTap];
+    [_contentContainerView addSubview:_wheelBackdrop];
 
     _wheelGlowView = [[UIView alloc] initWithFrame:CGRectZero];
     _wheelGlowView.userInteractionEnabled = NO;
@@ -2876,23 +2893,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
                        CGRectGetMinY(frame) + CGRectGetHeight(frame) * 0.46);
 }
 
-- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-    if (!_wheelChrome) return [super pointInside:point withEvent:event];
-    // 功能栏始终可点
-    CGRect dockRect = [self convertRect:_bottomDockContainer.bounds fromView:_bottomDockContainer];
-    if (CGRectContainsPoint(CGRectInset(dockRect, -6.0, -6.0), point)) return YES;
-    // 只有轮盘弧带响应，其余区域交给遮罩 → 点一下关闭
-    CGPoint center = [self wheelCenterInSelf];
-    CGFloat dx = point.x - center.x;
-    CGFloat dy = point.y - center.y;
-    CGFloat radius = sqrt(dx * dx + dy * dy);
-    if (radius < 180.0 || radius > 366.0) return NO;
-    CGFloat angle = atan2(dy, -dx);
-    return fabs(angle) <= 1.20;
-}
-
 - (void)applyWheelChrome:(BOOL)wheel {
-    if (_wheelChrome == wheel) return;
     _wheelChrome = wheel;
     _contentContainerView.layer.cornerRadius = wheel ? 0.0 : 32.0;
     _contentContainerView.backgroundColor = wheel ? UIColor.clearColor : _glassBaseColor;
@@ -2931,6 +2932,10 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         _rotateActionButton.hidden = NO;
     }
     [self setNeedsLayout];
+}
+
+- (void)handleWheelBackdropTap {
+    if (self.onClose) self.onClose();
 }
 
 - (void)handleScaleLongPress:(UILongPressGestureRecognizer *)gesture {
