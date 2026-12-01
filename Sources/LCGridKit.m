@@ -38,7 +38,7 @@ static NSString *const LGDimAlpha = @"LCStrengthen.dimAlpha";
 
 // 匿名使用统计：每次冷启动最多上报一次（随机安装 ID + 版本 + 日期），
 // 服务端只按 (日期, 安装 ID) 去重计数，不存 IP、不存机型。
-static NSString *const LGStatsEndpoint = @"https://lcstrengthen-stats.wdlaoshu.workers.dev";
+static NSString *const LGStatsEndpoint = @"https://lcs.322999.xyz";
 static NSString *const LGStatsEnabledKey = @"LCStrengthen.stats.enabled";
 static NSString *const LGStatsInstallKey = @"LCStrengthen.stats.install";
 static NSString *const LGStatsLastDayKey = @"LCStrengthen.stats.lastDay";
