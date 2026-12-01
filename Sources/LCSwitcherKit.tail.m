@@ -132,6 +132,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
     NSString *_beadStyle;
     CGFloat _collapsedOpacity;
     CGFloat _beadScale;
+    BOOL _beadAlwaysVisible;
     UILabel *_beadScaleValueLabel;
     BOOL _defaultFollowRotate;
     NSUInteger _gridColumns;
@@ -157,6 +158,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
     _beadStyle = LCSharedBeadStyle();
     _collapsedOpacity = LCSharedCollapsedOpacity();
     _beadScale = LCSharedBeadScale();
+    _beadAlwaysVisible = LCSharedBeadAlwaysVisible();
     _defaultFollowRotate = LCSharedDefaultFollowSystemOrientation();
     _gridColumns = LCSharedGridColumns();
     _showAppNames = LCSharedShowAppNames();
@@ -193,6 +195,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
         @"beadStyle": _beadStyle ?: @"minimalLine",
         @"collapsedOpacity": @(fmin(fmax((double)_collapsedOpacity, 0.4), 1.0)),
         @"beadScale": @(fmin(fmax((double)_beadScale, 0.7), 1.6)),
+        @"beadAlwaysVisible": @(_beadAlwaysVisible),
         @"defaultFollowSystemOrientation": @(_defaultFollowRotate),
         @"gridColumns": @(validCols),
         @"showAppNames": @(_showAppNames),
@@ -223,7 +226,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) {
-        return [_sidebarStyle isEqualToString:@"floatingBead"] ? 4 : 1;
+        return [_sidebarStyle isEqualToString:@"floatingBead"] ? 5 : 1;
     }
     if (section == 1) {
         return 3;
@@ -331,7 +334,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
                 [vStack.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
                 [vStack.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0]
             ]];
-        } else {
+        } else if (indexPath.row == 3) {
             UIStackView *vStack = [[UIStackView alloc] init];
             vStack.axis = UILayoutConstraintAxisVertical;
             vStack.spacing = 6.0;
@@ -367,6 +370,13 @@ static void LCReleaseModalHostWindowIfUnused(void);
                 [vStack.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
                 [vStack.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0]
             ]];
+        } else {
+            cell.textLabel.text = @"常驻显示";
+            cell.detailTextLabel.text = @"关闭后闲置 3 秒会半隐";
+            UISwitch *sw = [[UISwitch alloc] init];
+            sw.on = _beadAlwaysVisible;
+            [sw addTarget:self action:@selector(handleBeadAlwaysVisibleChanged:) forControlEvents:UIControlEventValueChanged];
+            cell.accessoryView = sw;
         }
     } else if (indexPath.section == 1) {
         if (indexPath.row == 0) {
@@ -448,6 +458,11 @@ static void LCReleaseModalHostWindowIfUnused(void);
     _sidebarStyle = (seg.selectedSegmentIndex == 1) ? @"edgeSwipe" : @"floatingBead";
     [self persistConfig];
     [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationAutomatic];
+}
+
+- (void)handleBeadAlwaysVisibleChanged:(UISwitch *)sender {
+    _beadAlwaysVisible = sender.isOn;
+    [self persistConfig];
 }
 
 - (void)handleBeadScaleChanged:(UISlider *)slider {
@@ -776,6 +791,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     NSString *_sharedBeadStyle;
     CGFloat _sharedCollapsedOpacity;
     CGFloat _sharedBeadScale;
+    BOOL _sharedBeadAlwaysVisible;
 }
 
 - (void)dealloc {
@@ -793,6 +809,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     _sharedBeadStyle = @"minimalLine";
     _sharedCollapsedOpacity = 0.80;
     _sharedBeadScale = LCSharedBeadScale();
+    _sharedBeadAlwaysVisible = LCSharedBeadAlwaysVisible();
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(reloadSharedConfig)
@@ -1006,12 +1023,13 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     _sharedBeadStyle = LCSharedBeadStyle();
     _sharedCollapsedOpacity = LCSharedCollapsedOpacity();
     _sharedBeadScale = LCSharedBeadScale();
+    _sharedBeadAlwaysVisible = LCSharedBeadAlwaysVisible();
     [self.beadView applyBeadStyle:_sharedBeadStyle];
     BOOL isEdge = [_sharedSidebarStyle isEqualToString:@"edgeSwipe"];
     self.beadView.hidden = isEdge;
     _edgeSwipeView.hidden = !isEdge;
     if (!self.isDrawerOpen && !isEdge) {
-        self.beadView.alpha = _sharedCollapsedOpacity;
+        self.beadView.alpha = _sharedBeadAlwaysVisible ? 1.0 : _sharedCollapsedOpacity;
     }
     CGSize canvasSize = (self.view.bounds.size.width > 0 && self.view.bounds.size.height > 0) ? self.view.bounds.size : [UIScreen mainScreen].bounds.size;
     [self updateLayoutForCanvasSize:canvasSize];
@@ -1535,6 +1553,11 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
 - (void)resetInactivityTimer {
     [_inactivityTimer invalidate];
     _inactivityTimer = nil;
+
+    if (_sharedBeadAlwaysVisible) {
+        if (!self.isDrawerOpen) self.beadView.alpha = 1.0;
+        return;
+    }
 
     if (!self.isDrawerOpen) {
         [UIView animateWithDuration:0.2 animations:^{

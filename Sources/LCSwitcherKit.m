@@ -309,6 +309,12 @@ static CGFloat LCSharedBeadScale(void) {
     return 1.0;
 }
 
+// 常驻显示：默认关闭（闲置 3 秒后半隐）；打开后始终 100% 不透明度。
+static BOOL LCSharedBeadAlwaysVisible(void) {
+    NSNumber *n = LCLoadSharedConfig()[@"beadAlwaysVisible"];
+    return [n isKindOfClass:[NSNumber class]] ? n.boolValue : NO;
+}
+
 static BOOL LCSharedShowHiddenApps(void) {
     NSNumber *n = LCLoadSharedConfig()[@"showHiddenApps"];
     if ([n isKindOfClass:[NSNumber class]]) {

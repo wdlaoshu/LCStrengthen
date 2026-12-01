@@ -1771,6 +1771,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     LGSheetActionDimAlpha,
     LGSheetActionResetSettings,
     LGSheetActionToggleStats,
+    LGSheetActionRefreshStats,
 };
 
 // Grouped card layout instead of a tall action sheet: every setting is one row
@@ -4190,6 +4191,9 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
             self.dimView.backgroundColor = [UIColor colorWithWhite:0 alpha:alpha];
             break;
         }
+        case LGSheetActionRefreshStats:
+            LGStatsReport(YES);
+            break;
         case LGSheetActionToggleStats: {
             BOOL on = value > 0;
             NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -4856,6 +4860,10 @@ __attribute__((constructor)) static void LGInitialize(void) {
     self.view.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
         return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? UIColor.blackColor : [UIColor colorWithWhite:0.949 alpha:1];
     }];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(statsDidChange:)
+                                                 name:@"LCStrengthenStatsDidChange"
+                                               object:nil];
 
     self.scrollView = [UIScrollView new];
     UIScrollView *scroll = self.scrollView;
@@ -5005,8 +5013,13 @@ __attribute__((constructor)) static void LGInitialize(void) {
     UISwitch *statsSwitch = [UISwitch new];
     statsSwitch.on = self.statsEnabled;
     [statsSwitch addTarget:self action:@selector(statsToggled:) forControlEvents:UIControlEventValueChanged];
+    UIButton *refreshStats = [self pillButton:@"刷新" action:@selector(refreshStatsTapped)];
+    UIStackView *statsValue = [[UIStackView alloc] initWithArrangedSubviews:@[self.statsLabel, refreshStats]];
+    statsValue.axis = UILayoutConstraintAxisHorizontal;
+    statsValue.spacing = 10;
+    statsValue.alignment = UIStackViewAlignmentCenter;
     [root addArrangedSubview:[self cardWithRows:@[
-        [self rowWithTitle:@"使用人数" control:self.statsLabel],
+        [self rowWithTitle:@"使用人数" control:statsValue],
         [self separator],
         [self rowWithTitle:@"匿名使用统计" control:statsSwitch],
     ]]];
@@ -5171,6 +5184,30 @@ __attribute__((constructor)) static void LGInitialize(void) {
 - (void)updateDimAlphaLabel:(UISlider *)slider {
     self.dimAlphaLabel.text = [NSString stringWithFormat:@"背景压暗 · %ld%%", (long)lround(slider.value * 100)];
     slider.accessibilityValue = [NSString stringWithFormat:@"%ld%%", (long)lround(slider.value * 100)];
+}
+- (void)refreshStatsTapped {
+    NSString *previous = self.statsLabel.text;
+    self.statsLabel.text = @"刷新中…";
+    if (self.handler) self.handler(LGSheetActionRefreshStats, 0);
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf && [strongSelf.statsLabel.text isEqualToString:@"刷新中…"]) {
+            strongSelf.statsLabel.text = previous;
+        }
+    });
+}
+- (void)statsDidChange:(NSNotification *)note {
+    if (!self.statsEnabled) { self.statsLabel.text = @"已关闭"; return; }
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSInteger today = [defaults integerForKey:LGStatsTodayKey];
+    NSInteger total = [defaults integerForKey:LGStatsTotalKey];
+    self.statsLabel.text = today > 0
+        ? [NSString stringWithFormat:@"今日 %ld 人 · 累计 %ld", (long)today, (long)total]
+        : @"统计中…";
+}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 - (void)statsToggled:(UISwitch *)sender {
     self.statsEnabled = sender.isOn;
