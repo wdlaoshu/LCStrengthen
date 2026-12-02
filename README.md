@@ -4,7 +4,7 @@
 
 一个 dylib、一次签名、一套更新。改的是宿主自己的界面，**不改 IPA、不打包应用、不要求越狱**。
 
-下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.7.5**
+下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.7.6**
 
 ---
 
