@@ -745,6 +745,8 @@ static void LCApplyScreenScaleNow(void) {
 @interface LCSwitcherBeadView : UIView
 
 @property (nonatomic, assign) BOOL isPinnedRight;
+// 单应用 / 多应用：在微珠旁边显示文字，方便区分当前模式
+@property (nonatomic, assign) BOOL multitaskMode;
 @property (nonatomic, copy, nullable) void (^onTap)(void);
 @property (nonatomic, copy, nullable) void (^onSwipeToOpen)(void);
 @property (nonatomic, copy, nullable) void (^onPanMoved)(CGPoint center);
@@ -760,6 +762,7 @@ static void LCApplyScreenScaleNow(void) {
 
 @implementation LCSwitcherBeadView {
     UIView *_grabberBarView;
+    UILabel *_modeLabel;
     BOOL _didTriggerSwipeOpen;
     BOOL _didPlayIntroBreath;
     NSString *_currentBeadStyle;
@@ -772,6 +775,12 @@ static void LCApplyScreenScaleNow(void) {
         [self setupUI];
     }
     return self;
+}
+
+- (void)setMultitaskMode:(BOOL)multitaskMode {
+    _multitaskMode = multitaskMode;
+    _modeLabel.text = multitaskMode ? @" 多应用 " : @" 单应用 ";
+    [self setNeedsLayout];
 }
 
 - (void)setIsPinnedRight:(BOOL)isPinnedRight {
@@ -802,6 +811,18 @@ static void LCApplyScreenScaleNow(void) {
     self.accessibilityTraits = UIAccessibilityTraitButton;
     self.accessibilityLabel = @"应用切换器";
     self.accessibilityHint = @"轻点打开抽屉，按住可拖动位置";
+    _modeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _modeLabel.font = [UIFont systemFontOfSize:9.0 weight:UIFontWeightSemibold];
+    _modeLabel.textColor = [UIColor whiteColor];
+    _modeLabel.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.48];
+    _modeLabel.textAlignment = NSTextAlignmentCenter;
+    _modeLabel.layer.cornerRadius = 5.0;
+    _modeLabel.layer.cornerCurve = kCACornerCurveContinuous;
+    _modeLabel.clipsToBounds = YES;
+    _modeLabel.userInteractionEnabled = NO;
+    _modeLabel.text = @" 单应用 ";
+    [self addSubview:_modeLabel];
+
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap)];
     [self addGestureRecognizer:tap];
 
@@ -944,6 +965,12 @@ static void LCApplyScreenScaleNow(void) {
     if (oldBlur) [oldBlur removeFromSuperview];
 
     _grabberBarView.frame = CGRectMake(0, 0, w, h);
+
+    CGSize modeSize = [_modeLabel sizeThatFits:CGSizeMake(200.0, 20.0)];
+    CGFloat modeW = ceil(modeSize.width) + 6.0;
+    CGFloat modeH = 16.0;
+    CGFloat modeX = self.isPinnedRight ? -(modeW + 6.0) : (w + 6.0);
+    _modeLabel.frame = CGRectMake(modeX, (h - modeH) * 0.5, modeW, modeH);
     _grabberBarView.backgroundColor = [UIColor clearColor];
     _grabberBarView.layer.cornerRadius = 0.0;
 

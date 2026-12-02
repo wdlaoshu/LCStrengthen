@@ -372,7 +372,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
             ]];
         } else {
             cell.textLabel.text = @"常驻显示";
-            cell.detailTextLabel.text = @"没有运行中的应用时也显示微珠";
+            cell.detailTextLabel.text = @"开启后常驻显示的微珠是单应用";
             UISwitch *sw = [[UISwitch alloc] init];
             sw.on = _beadAlwaysVisible;
             [sw addTarget:self action:@selector(handleBeadAlwaysVisibleChanged:) forControlEvents:UIControlEventValueChanged];
@@ -815,6 +815,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     _sharedSidebarStyle = @"floatingBead";
     _sharedBeadStyle = @"minimalLine";
     _sharedCollapsedOpacity = 0.80;
+
     _sharedBeadScale = LCSharedBeadScale();
     _sharedBeadAlwaysVisible = LCSharedBeadAlwaysVisible();
 
@@ -828,6 +829,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
                                                object:nil];
 
     [self setupComponents];
+    self.beadView.multitaskMode = gIsMultitaskHostMode;
 }
 
 - (void)viewDidLayoutSubviews {
@@ -2848,17 +2850,20 @@ static void LCActivateMultitaskHostSwitcherIfNeeded(BOOL active) {
             [LCSwitcher setupIfNeeded];
             // 每次从主页新启动多任务时强制保持收起态（只露微珠，不自动展开侧边栏）
             LCSwitcher *mgr = [LCSwitcher sharedManager];
+            mgr.overlayController.beadView.multitaskMode = gIsMultitaskHostMode;
             if (mgr.overlayController.isDrawerOpen) {
                 [mgr.overlayController setDrawerOpen:NO animated:NO];
             }
         } else {
             [[LCSwitcher sharedManager] performSetup];
+            [LCSwitcher sharedManager].overlayController.beadView.multitaskMode = gIsMultitaskHostMode;
         }
     } else if (gIsMultitaskHostMode && ![LCSwitcher isContainerGuestRunning]) {
         gIsMultitaskHostMode = NO;
         // 所有多任务子进程都结束后，LC 原生 PiP 可能还挂着一个没有内容的黑窗，这里一并收掉。
         LCStopHostMultitaskPiPIfNeeded();
         LCSwitcher *mgr = [LCSwitcher sharedManager];
+        mgr.overlayController.beadView.multitaskMode = NO;
         if (mgr.overlayController.isDrawerOpen) {
             [mgr.overlayController setDrawerOpen:NO animated:NO];
         }
