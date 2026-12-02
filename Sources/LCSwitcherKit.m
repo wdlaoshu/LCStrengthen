@@ -745,7 +745,7 @@ static void LCApplyScreenScaleNow(void) {
 @interface LCSwitcherBeadView : UIView
 
 @property (nonatomic, assign) BOOL isPinnedRight;
-// 单应用 / 多应用：在微珠旁边显示文字，方便区分当前模式
+// 单应用 / 多应用：只在抽屉里显示，微珠本身保持干净
 @property (nonatomic, assign) BOOL multitaskMode;
 @property (nonatomic, copy, nullable) void (^onTap)(void);
 @property (nonatomic, copy, nullable) void (^onSwipeToOpen)(void);
@@ -762,7 +762,6 @@ static void LCApplyScreenScaleNow(void) {
 
 @implementation LCSwitcherBeadView {
     UIView *_grabberBarView;
-    UILabel *_modeLabel;
     BOOL _didTriggerSwipeOpen;
     BOOL _didPlayIntroBreath;
     NSString *_currentBeadStyle;
@@ -779,8 +778,6 @@ static void LCApplyScreenScaleNow(void) {
 
 - (void)setMultitaskMode:(BOOL)multitaskMode {
     _multitaskMode = multitaskMode;
-    _modeLabel.text = multitaskMode ? @" 多应用 " : @" 单应用 ";
-    [self setNeedsLayout];
 }
 
 - (void)setIsPinnedRight:(BOOL)isPinnedRight {
@@ -811,18 +808,6 @@ static void LCApplyScreenScaleNow(void) {
     self.accessibilityTraits = UIAccessibilityTraitButton;
     self.accessibilityLabel = @"应用切换器";
     self.accessibilityHint = @"轻点打开抽屉，按住可拖动位置";
-    _modeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _modeLabel.font = [UIFont systemFontOfSize:9.0 weight:UIFontWeightSemibold];
-    _modeLabel.textColor = [UIColor whiteColor];
-    _modeLabel.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.48];
-    _modeLabel.textAlignment = NSTextAlignmentCenter;
-    _modeLabel.layer.cornerRadius = 5.0;
-    _modeLabel.layer.cornerCurve = kCACornerCurveContinuous;
-    _modeLabel.clipsToBounds = YES;
-    _modeLabel.userInteractionEnabled = NO;
-    _modeLabel.text = @" 单应用 ";
-    [self addSubview:_modeLabel];
-
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap)];
     [self addGestureRecognizer:tap];
 
@@ -965,12 +950,6 @@ static void LCApplyScreenScaleNow(void) {
     if (oldBlur) [oldBlur removeFromSuperview];
 
     _grabberBarView.frame = CGRectMake(0, 0, w, h);
-
-    CGSize modeSize = [_modeLabel sizeThatFits:CGSizeMake(200.0, 20.0)];
-    CGFloat modeW = ceil(modeSize.width) + 6.0;
-    CGFloat modeH = 16.0;
-    CGFloat modeX = self.isPinnedRight ? -(modeW + 6.0) : (w + 6.0);
-    _modeLabel.frame = CGRectMake(modeX, (h - modeH) * 0.5, modeW, modeH);
     _grabberBarView.backgroundColor = [UIColor clearColor];
     _grabberBarView.layer.cornerRadius = 0.0;
 
@@ -2171,6 +2150,7 @@ static const NSInteger LCWheelNodeCount = 7;
 @property (nonatomic, copy, nullable) void (^onClose)(void);
 @property (nonatomic, copy, nullable) void (^onUserInteraction)(void);
 
+- (void)setModeTitleText:(NSString *)text;
 - (void)reloadWithApps:(NSArray<LCSwitcherAppInfo *> *)apps runningFolder:(NSString *)runningFolder foregroundUUID:(nullable NSString *)foregroundUUID runningUUIDs:(nullable NSSet<NSString *> *)runningUUIDs;
 - (void)playEntranceWaveFromRight:(BOOL)fromRight;
 - (void)setAutoRotateEnabled:(BOOL)enabled;
@@ -2239,6 +2219,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     UISlider *_scaleSlider;
     UIScrollView *_scrollView;
     UIStackView *_stackView;
+    UILabel *_modeTitleLabel;
     LCSwitcherWheelView *_wheelView;
 }
 
@@ -2261,7 +2242,8 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _borderMaskLayer.path = [UIBezierPath bezierPathWithRoundedRect:borderRect cornerRadius:31.5].CGPath;
     self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:32.0].CGPath;
     CGFloat controlsTop = _controlsPanel.frame.origin.y > 40.0 ? _controlsPanel.frame.origin.y : CGRectGetHeight(self.bounds) - 88.0;
-    _wheelView.frame = CGRectMake(4.0, 6.0,
+    _modeTitleLabel.frame = CGRectMake(0.0, 6.0, CGRectGetWidth(self.bounds), 14.0);
+    _wheelView.frame = CGRectMake(4.0, 22.0,
                                   MAX(0.0, CGRectGetWidth(self.bounds) - 8.0),
                                   MAX(120.0, controlsTop - 14.0));
     [CATransaction commit];
@@ -2332,6 +2314,14 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         if (strongSelf.onLongPressApp && app) strongSelf.onLongPressApp(app);
     };
     [_contentContainerView addSubview:_wheelView];
+
+    _modeTitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _modeTitleLabel.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightSemibold];
+    _modeTitleLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.55];
+    _modeTitleLabel.textAlignment = NSTextAlignmentCenter;
+    _modeTitleLabel.text = @"";
+    _modeTitleLabel.hidden = YES;
+    [_contentContainerView addSubview:_modeTitleLabel];
 
     _stackView = [[UIStackView alloc] init];
     _stackView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2737,6 +2727,10 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     _pipActionTitleLabel.text = active ? @"退出画中画" : @"画中画";
 }
 
+- (void)setModeTitleText:(NSString *)text {
+    _modeTitleLabel.text = text ?: @"";
+}
+
 - (void)reloadWithApps:(NSArray<LCSwitcherAppInfo *> *)apps runningFolder:(NSString *)runningFolder foregroundUUID:(nullable NSString *)foregroundUUID runningUUIDs:(nullable NSSet<NSString *> *)runningUUIDs {
     for (UIView *sub in [_stackView.arrangedSubviews copy]) {
         [_stackView removeArrangedSubview:sub];
@@ -2818,11 +2812,13 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         }
         _scrollView.hidden = YES;
         _wheelView.hidden = NO;
+        _modeTitleLabel.hidden = NO;
         [_wheelView setItems:items];
         return;
     }
     _scrollView.hidden = NO;
     _wheelView.hidden = YES;
+    _modeTitleLabel.hidden = YES;
     NSUInteger count = orderedApps.count;
 
     if (columns == 1) {

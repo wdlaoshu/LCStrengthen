@@ -244,7 +244,7 @@ static void LCReleaseModalHostWindowIfUnused(void);
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return @"单任务与多任务实时共用；按住液态边框 0.5 秒可上下拖动或左右换边。大小与透明度即时生效。";
+        return @"单任务与多任务实时共用；按住液态边框 0.5 秒可上下拖动或左右换边。大小与透明度即时生效。开启「常驻显示」后，微珠只在单应用模式下常驻。";
     }
     if (section == 1) {
         return @"支持列表 / 3/4/5 列 / 轮盘切换、隐藏应用名与显示隐藏应用；关闭显示时，正在运行的隐藏应用仍会保留。抽屉内长按应用可直接关闭对应进程。";
@@ -1188,6 +1188,7 @@ static void LCAttachBeadSettingsButtonToMultitaskNavBarIfNeeded(void) {
     [self resetInactivityTimer];
 
     if (open) {
+        self.drawerView.modeTitleText = gIsMultitaskHostMode ? @"多应用" : @"单应用";
         [self refreshAppList];
     }
 
