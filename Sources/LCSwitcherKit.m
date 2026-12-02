@@ -2219,7 +2219,10 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     UISlider *_scaleSlider;
     UIScrollView *_scrollView;
     UIStackView *_stackView;
-    UILabel *_modeCapsule;
+    UILabel *_modeStatusLabel;
+    UIView *_modeStatusRule;
+    NSString *_modeTitle;
+    NSInteger _modeRunningCount;
     LCSwitcherWheelView *_wheelView;
 }
 
@@ -2528,19 +2531,34 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     dockBlur.frame = _bottomDockContainer.bounds;
     dockBlur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [_bottomDockContainer addSubview:dockBlur];
-    [_controlsStack addArrangedSubview:_bottomDockContainer];
+    _modeStatusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _modeStatusLabel.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightMedium];
+    _modeStatusLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.62];
+    _modeStatusLabel.textAlignment = NSTextAlignmentLeft;
+    _modeStatusLabel.text = @"";
+    _modeStatusLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
-    _modeCapsule = [[UILabel alloc] initWithFrame:CGRectZero];
-    _modeCapsule.translatesAutoresizingMaskIntoConstraints = NO;
-    _modeCapsule.text = @"单";
-    _modeCapsule.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
-    _modeCapsule.textColor = [UIColor colorWithWhite:1.0 alpha:0.92];
-    _modeCapsule.textAlignment = NSTextAlignmentCenter;
-    _modeCapsule.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
-    _modeCapsule.layer.cornerRadius = 12.0;
-    _modeCapsule.layer.cornerCurve = kCACornerCurveContinuous;
-    _modeCapsule.clipsToBounds = YES;
-    [_bottomDockContainer addSubview:_modeCapsule];
+    UIView *modeStatusBox = [[UIView alloc] init];
+    modeStatusBox.translatesAutoresizingMaskIntoConstraints = NO;
+    [modeStatusBox addSubview:_modeStatusLabel];
+
+    _modeStatusRule = [[UIView alloc] init];
+    _modeStatusRule.translatesAutoresizingMaskIntoConstraints = NO;
+    _modeStatusRule.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+    [modeStatusBox addSubview:_modeStatusRule];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [modeStatusBox.heightAnchor constraintEqualToConstant:22.0],
+        [_modeStatusRule.topAnchor constraintEqualToAnchor:modeStatusBox.topAnchor],
+        [_modeStatusRule.leadingAnchor constraintEqualToAnchor:modeStatusBox.leadingAnchor constant:10.0],
+        [_modeStatusRule.trailingAnchor constraintEqualToAnchor:modeStatusBox.trailingAnchor constant:-10.0],
+        [_modeStatusRule.heightAnchor constraintEqualToConstant:0.5],
+        [_modeStatusLabel.leadingAnchor constraintEqualToAnchor:modeStatusBox.leadingAnchor constant:12.0],
+        [_modeStatusLabel.trailingAnchor constraintEqualToAnchor:modeStatusBox.trailingAnchor constant:-12.0],
+        [_modeStatusLabel.bottomAnchor constraintEqualToAnchor:modeStatusBox.bottomAnchor constant:-2.0]
+    ]];
+    [_controlsStack addArrangedSubview:modeStatusBox];
+    [_controlsStack addArrangedSubview:_bottomDockContainer];
 
     _bottomButtonsStack = [[UIStackView alloc] init];
     _bottomButtonsStack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2552,14 +2570,10 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
 
     [NSLayoutConstraint activateConstraints:@[
         [_bottomDockContainer.heightAnchor constraintEqualToConstant:48.0],
-        [_bottomButtonsStack.leadingAnchor constraintEqualToAnchor:_bottomDockContainer.leadingAnchor constant:38.0],
+        [_bottomButtonsStack.leadingAnchor constraintEqualToAnchor:_bottomDockContainer.leadingAnchor constant:6.0],
         [_bottomButtonsStack.trailingAnchor constraintEqualToAnchor:_bottomDockContainer.trailingAnchor constant:-6.0],
         [_bottomButtonsStack.topAnchor constraintEqualToAnchor:_bottomDockContainer.topAnchor constant:5.0],
-        [_bottomButtonsStack.bottomAnchor constraintEqualToAnchor:_bottomDockContainer.bottomAnchor constant:-5.0],
-        [_modeCapsule.leadingAnchor constraintEqualToAnchor:_bottomDockContainer.leadingAnchor constant:7.0],
-        [_modeCapsule.centerYAnchor constraintEqualToAnchor:_bottomDockContainer.centerYAnchor],
-        [_modeCapsule.widthAnchor constraintEqualToConstant:25.0],
-        [_modeCapsule.heightAnchor constraintEqualToConstant:25.0]
+        [_bottomButtonsStack.bottomAnchor constraintEqualToAnchor:_bottomDockContainer.bottomAnchor constant:-5.0]
     ]];
 
     _homeActionButton = [self createBottomActionButtonWithSymbol:@"house.fill"
@@ -2735,11 +2749,26 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
 }
 
 - (void)setModeTitleText:(NSString *)text {
-    BOOL multitask = [text containsString:@"多"];
-    _modeCapsule.text = multitask ? @"双" : @"单";
+    _modeTitle = [text copy];
+    [self refreshModeStatusText];
+}
+
+- (void)refreshModeStatusText {
+    BOOL multitask = [_modeTitle containsString:@"多"];
+    if (!_modeTitle.length) {
+        _modeStatusLabel.text = @"";
+        return;
+    }
+    if (multitask && _modeRunningCount > 0) {
+        _modeStatusLabel.text = [NSString stringWithFormat:@"多应用 · %ld 个在跑", (long)_modeRunningCount];
+    } else {
+        _modeStatusLabel.text = multitask ? @"多应用" : @"单应用";
+    }
 }
 
 - (void)reloadWithApps:(NSArray<LCSwitcherAppInfo *> *)apps runningFolder:(NSString *)runningFolder foregroundUUID:(nullable NSString *)foregroundUUID runningUUIDs:(nullable NSSet<NSString *> *)runningUUIDs {
+    _modeRunningCount = (NSInteger)runningUUIDs.count;
+    [self refreshModeStatusText];
     for (UIView *sub in [_stackView.arrangedSubviews copy]) {
         [_stackView removeArrangedSubview:sub];
         [sub removeFromSuperview];
