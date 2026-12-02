@@ -2220,6 +2220,7 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     UIScrollView *_scrollView;
     UIStackView *_stackView;
     UILabel *_modeStatusLabel;
+    UIView *_modeStatusDot;
     UIView *_modeStatusRule;
     NSString *_modeTitle;
     NSInteger _modeRunningCount;
@@ -2542,6 +2543,13 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     modeStatusBox.translatesAutoresizingMaskIntoConstraints = NO;
     [modeStatusBox addSubview:_modeStatusLabel];
 
+    _modeStatusDot = [[UIView alloc] init];
+    _modeStatusDot.translatesAutoresizingMaskIntoConstraints = NO;
+    _modeStatusDot.backgroundColor = [UIColor colorWithRed:0.19 green:0.88 blue:0.47 alpha:1.0];
+    _modeStatusDot.layer.cornerRadius = 3.0;
+    _modeStatusDot.hidden = YES;
+    [modeStatusBox addSubview:_modeStatusDot];
+
     _modeStatusRule = [[UIView alloc] init];
     _modeStatusRule.translatesAutoresizingMaskIntoConstraints = NO;
     _modeStatusRule.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
@@ -2553,9 +2561,13 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
         [_modeStatusRule.leadingAnchor constraintEqualToAnchor:modeStatusBox.leadingAnchor constant:10.0],
         [_modeStatusRule.trailingAnchor constraintEqualToAnchor:modeStatusBox.trailingAnchor constant:-10.0],
         [_modeStatusRule.heightAnchor constraintEqualToConstant:0.5],
-        [_modeStatusLabel.leadingAnchor constraintEqualToAnchor:modeStatusBox.leadingAnchor constant:12.0],
+        [_modeStatusLabel.leadingAnchor constraintEqualToAnchor:modeStatusBox.leadingAnchor constant:23.0],
         [_modeStatusLabel.trailingAnchor constraintEqualToAnchor:modeStatusBox.trailingAnchor constant:-12.0],
-        [_modeStatusLabel.bottomAnchor constraintEqualToAnchor:modeStatusBox.bottomAnchor constant:-2.0]
+        [_modeStatusLabel.bottomAnchor constraintEqualToAnchor:modeStatusBox.bottomAnchor constant:-2.0],
+        [_modeStatusDot.leadingAnchor constraintEqualToAnchor:modeStatusBox.leadingAnchor constant:12.0],
+        [_modeStatusDot.centerYAnchor constraintEqualToAnchor:_modeStatusLabel.centerYAnchor],
+        [_modeStatusDot.widthAnchor constraintEqualToConstant:6.0],
+        [_modeStatusDot.heightAnchor constraintEqualToConstant:6.0]
     ]];
     [_controlsStack addArrangedSubview:modeStatusBox];
     [_controlsStack addArrangedSubview:_bottomDockContainer];
@@ -2757,9 +2769,12 @@ static void LCAddHiddenAppBadge(UIView *hostView, UIView *iconView, CGFloat chip
     BOOL multitask = [_modeTitle containsString:@"多"];
     if (!_modeTitle.length) {
         _modeStatusLabel.text = @"";
+        _modeStatusDot.hidden = YES;
         return;
     }
-    if (multitask && _modeRunningCount > 0) {
+    BOOL hasRunning = multitask && _modeRunningCount > 0;
+    _modeStatusDot.hidden = !hasRunning;
+    if (hasRunning) {
         _modeStatusLabel.text = [NSString stringWithFormat:@"多应用 · %ld 个在跑", (long)_modeRunningCount];
     } else {
         _modeStatusLabel.text = multitask ? @"多应用" : @"单应用";
