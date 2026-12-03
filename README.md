@@ -4,7 +4,7 @@
 
 一个 dylib、一次签名、一套更新。改的是宿主自己的界面，**不改 IPA、不打包应用、不要求越狱**。
 
-下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.7.8**
+下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.7.9**
 
 ---
 
@@ -98,6 +98,14 @@ LCStrengthen 把这两块各自做成一个模块，编译进同一个 dylib：
 
 ---
 
+## 从旧插件迁移（重要）
+
+同时安装 LCGridLayout / LCSwitcher 的独立 dylib 和 LCStrengthen，会因为**类名相同、Hook 相同**而互相递归，表现为 LiveContainer 一启动就闪退。
+
+1.7.9 起有保护：检测到旧插件时，LCStrengthen 会停用全部功能并弹窗提示，弹窗里有「清理旧插件」按钮，可直接删掉那两个 dylib（只删 `LCGridLayout.dylib` 与 `LCSwitcher.dylib`，不动其它文件），删完到 Tweaks 点签名、完全退出重开即可。
+
+也可以手动处理：LC → Tweaks → 删除这两个条目 → 签名 → 完全退出 LC。网格的列数、排序、图标大小、自定义背景都按 `LCGridLayout.*` 键名保留，删完不会丢。
+
 ## 安装
 
 要求：**LiveContainer 3.8.0+**、**iOS 16.0+**、arm64。
@@ -168,6 +176,7 @@ VERSION                   版本号（决定产物文件名）
 
 ## 变更记录
 
+- **1.7.9**：新增旧插件冲突保护。同时装着 LCGridLayout / LCSwitcher 独立 dylib 时，两份同名类与相同 Hook 会互相递归，导致 LiveContainer 一启动就闪退；现在加载阶段先扫已加载镜像，检测到旧插件就让本 dylib **完全停用**（不装 Hook、不建窗口），只弹一次提示并可一键清理这两个文件，保证宿主一定能打开。
 - **1.7.8**：多应用且有应用在跑时，状态条左侧显示一个 6pt 绿点（与抽屉里「运行中」同色），无运行应用时隐藏。
 - **1.7.7**：单/多应用提示改为功能栏上方一行小字状态条（左对齐、上方 0.5pt 细线），多应用时显示「多应用 · N 个在跑」；去掉「单 / 双」胶囊，功能栏恢复五项等宽。
 - **1.7.6**：单/多应用指示改到功能栏最左侧（小房子前面），用一个「单 / 双」胶囊表示，全部展示样式（列表、3/4/5 列、轮盘）都显示；去掉抽屉顶部那行文字。
