@@ -4788,8 +4788,118 @@ static void LGInstallAppearanceHooks(void) {
     // constructor, where file IO through NSFileManager is best left alone.
 }
 
+
+// MARK: - 旧版插件冲突检测
+// 用户可能同时装着 LCGridLayout / LCSwitcher 的独立 dylib。类名相同、Hook 相同，
+// 两个副本互相交换方法会形成递归调用，表现为 LiveContainer 一启动就闪退。
+// 做法：加载阶段先扫已加载镜像，发现旧插件就让本 dylib 完全「装死」——不装任何
+// Hook、不建任何窗口，只弹一次清理提示，保证宿主一定能打开。
+
+static NSString *LCConflictSelfPath(void) {
+    Dl_info info;
+    if (dladdr((const void *)&LCConflictSelfPath, &info) && info.dli_fname) {
+        return [NSString stringWithUTF8String:info.dli_fname];
+    }
+    return nil;
+}
+
+static NSArray<NSString *> *LCConflictLoadedPaths(void) {
+    NSMutableArray<NSString *> *hits = [NSMutableArray array];
+    NSString *selfPath = LCConflictSelfPath();
+    uint32_t count = _dyld_image_count();
+    for (uint32_t i = 0; i < count; i++) {
+        const char *name = _dyld_get_image_name(i);
+        if (!name) continue;
+        NSString *path = [NSString stringWithUTF8String:name];
+        if (!path.length) continue;
+        if (selfPath && [path isEqualToString:selfPath]) continue;
+        NSString *lower = path.lowercaseString;
+        if ([lower containsString:@"lcgridlayout"] || [lower containsString:@"lcswitcher"]) {
+            [hits addObject:path];
+        }
+    }
+    return hits;
+}
+
+BOOL LCStrengthenConflictDetected(void) {
+    return LCConflictLoadedPaths().count > 0;
+}
+
+NSArray<NSString *> *LCStrengthenConflictingPaths(void) {
+    NSMutableArray<NSString *> *all = [LCConflictLoadedPaths() mutableCopy];
+    NSString *selfPath = LCConflictSelfPath();
+    NSString *dir = selfPath.stringByDeletingLastPathComponent;
+    if (dir.length) {
+        // 同目录下还没被加载的同名文件也算冲突：留在那里，下次启动就会加载。
+        for (NSString *name in @[@"LCGridLayout.dylib", @"LCSwitcher.dylib"]) {
+            NSString *path = [dir stringByAppendingPathComponent:name];
+            if ([NSFileManager.defaultManager fileExistsAtPath:path] && ![all containsObject:path]) {
+                [all addObject:path];
+            }
+        }
+    }
+    return all;
+}
+
+BOOL LCStrengthenRemoveConflictingDylibs(NSError **error) {
+    BOOL removedAny = NO;
+    for (NSString *path in LCStrengthenConflictingPaths()) {
+        if (![path.pathExtension.lowercaseString isEqualToString:@"dylib"]) continue;
+        if ([path isEqualToString:LCConflictSelfPath() ?: @""]) continue;
+        NSError *inner = nil;
+        if ([NSFileManager.defaultManager removeItemAtPath:path error:&inner]) {
+            removedAny = YES;
+        } else if (inner && error) {
+            *error = inner;
+        }
+    }
+    return removedAny;
+}
+
+void LCStrengthenPresentConflictAlertIfNeeded(void) {
+    static BOOL presented = NO;
+    if (presented) return;
+    presented = YES;
+
+    NSArray<NSString *> *paths = LCStrengthenConflictingPaths();
+    if (paths.count == 0) return;
+
+    NSString *list = [paths componentsJoinedByString:@"\n"];
+    NSString *message = [NSString stringWithFormat:
+        @"检测到旧版插件仍被加载，本插件已停用全部功能（否则两份相同的 Hook 会让 LiveContainer 打不开）。\n\n"
+        @"请删除下面这些文件，然后到 Tweaks 点签名，并完全退出 LiveContainer 重开：\n\n%@\n\n"
+        @"删除不会影响网格的列数、排序、图标大小和自定义背景，设置都按原键名保留。", list];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        UIAlertAction *clean = [UIAlertAction actionWithTitle:@"清理旧插件"
+                                                        style:UIAlertActionStyleDestructive
+                                                      handler:^(UIAlertAction *action) {
+            NSError *error = nil;
+            BOOL removed = LCStrengthenRemoveConflictingDylibs(&error);
+            if (removed) {
+                LGPresentUpdateAlert(@"已清理",
+                                     @"请到 Tweaks 页点签名，然后完全退出 LiveContainer 重开。",
+                                     @[[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]]);
+            } else {
+                LGPresentUpdateAlert(@"清理失败",
+                                     error.localizedDescription ?: @"请手动到 Tweaks 目录删除这两个 dylib。",
+                                     @[[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]]);
+            }
+        }];
+        UIAlertAction *later = [UIAlertAction actionWithTitle:@"稍后"
+                                                       style:UIAlertActionStyleCancel
+                                                     handler:nil];
+        LGPresentUpdateAlert(@"检测到旧版插件", message, @[clean, later]);
+    });
+}
+
 __attribute__((constructor)) static void LGInitialize(void) {
     @autoreleasepool {
+        if (LCStrengthenConflictDetected()) {
+            LCStrengthenPresentConflictAlertIfNeeded();
+            return;
+        }
         if (!LGHost()) return;
         // Everything the hooks touch must exist before the first UI callback, so it
         // is set up synchronously here rather than on the next main-queue turn.
