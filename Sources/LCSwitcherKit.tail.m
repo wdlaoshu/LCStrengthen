@@ -3458,6 +3458,9 @@ static void LCInstallMultitaskSidebarReplacementHooksIfNeeded(void) {
 
 __attribute__((constructor)) static void LCSwitcherInit(void) {
     @autoreleasepool {
+        // 旧插件仍在加载时不注册任何 Hook：两份相同的交换方法会互相递归，宿主直接闪退。
+        if (LCStrengthenConflictDetected()) return;
+
         dispatch_async(dispatch_get_main_queue(), ^{
             LCInstallMultitaskSidebarReplacementHooksIfNeeded();
             [LCSwitcher setupIfNeeded];

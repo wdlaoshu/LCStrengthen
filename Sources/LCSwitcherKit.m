@@ -11,6 +11,9 @@
 #import <objc/message.h>
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
+
+// 由网格模块提供：检测旧版 LCGridLayout / LCSwitcher 是否仍被加载。
+extern BOOL LCStrengthenConflictDetected(void);
 #import <sys/stat.h>
 #import <signal.h>
 #import <unistd.h>
