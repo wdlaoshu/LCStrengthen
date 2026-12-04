@@ -4,7 +4,7 @@
 
 一个 dylib、一次签名、一套更新。改的是宿主自己的界面，**不改 IPA、不打包应用、不要求越狱**。
 
-下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.8.3**
+下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.8.4**
 
 ---
 
@@ -190,6 +190,7 @@ VERSION                   版本号（决定产物文件名）
 
 ## 变更记录
 
+- **1.8.4**：更新进度条与上方文字留出间距（下移 10pt），不再贴着「正在下载…」那行。
 - **1.8.3**：「检查 LCStrengthen 更新」点击后立即进入检查状态——行文字变「正在检查更新…」、右侧转圈，检查结束（成功/失败/已是最新）自动恢复；网络异常时 30 秒兜底收掉转圈。
 - **1.8.2**：更新下载增加**进度条**（百分比 + 已下载/总大小，边走边刷新）；「管理与更新 → 设置」页的插件信息与「检查更新」改为指向 LCStrengthen 自己的版本号与更新通道，不再显示 LCAppUpdater 1.5.20。
 - **1.8.1**：源页网格改为**缓存优先**——先用磁盘快照立刻画出列表，再按 15 分钟 TTL 补拉过期源，不再每次进来都转圈等网络；同时换了独立偏好键（`LCStrengthen.sourceGrid.enabled`），独立版 LCAppUpdater 留下的「开启」状态不再继承，源页默认回到 LC 原生列表。
