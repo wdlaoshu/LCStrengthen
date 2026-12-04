@@ -7,6 +7,10 @@
 #import "LCUpdaterLocalization.h"
 #import "LCUpdaterService.h"
 #import "LCUpdaterSelfUpdate.h"
+
+// 由网格模块提供：合并后更新通道统一由 LCStrengthen 负责。
+extern NSString *LCStrengthenCurrentVersion(void);
+extern void LCStrengthenCheckForUpdate(void);
 #import "LCUpdaterTweaks.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -3999,28 +4003,20 @@ static NSDictionary<NSString *, Class> *LCConfigBackupWhitelist(void) {
     name.font = LCScaledFont(17, UIFontWeightSemibold);
     name.textColor = [UIColor labelColor];
     name.adjustsFontForContentSizeCategory = YES;
-    name.text = @"LCAppUpdater";
+    name.text = @"LCStrengthen";
     UILabel *version = [[UILabel alloc] init];
     version.translatesAutoresizingMaskIntoConstraints = NO;
     version.font = LCScaledMono(13, UIFontWeightMedium);
     version.textColor = [UIColor secondaryLabelColor];
     version.adjustsFontForContentSizeCategory = YES;
-    version.text = LCLocalizedFormat(@"版本 %@", LCUpdaterVersion);
+    version.text = LCLocalizedFormat(@"版本 %@", LCStrengthenCurrentVersion() ?: @"?");
     UILabel *state = [[UILabel alloc] init];
     state.translatesAutoresizingMaskIntoConstraints = NO;
     state.font = LCScaledFont(13, UIFontWeightRegular);
     state.adjustsFontForContentSizeCategory = YES;
     state.numberOfLines = 1;
-    if (_checkingUpdate) {
-        state.text = LCLocalized(@"正在检查更新…");
-        state.textColor = [UIColor secondaryLabelColor];
-    } else if (info.isNewer) {
-        state.text = LCLocalizedFormat(@"发现新版本 %@", info.version);
-        state.textColor = [UIColor systemBlueColor];
-    } else {
-        state.text = LCLocalizedFormat(@"已是最新版本 %@", LCUpdaterVersion);
-        state.textColor = [UIColor systemGreenColor];
-    }
+    state.text = LCLocalized(@"更新由 LCStrengthen 统一检查");
+    state.textColor = [UIColor secondaryLabelColor];
     UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[name, version, state]];
     text.axis = UILayoutConstraintAxisVertical;
     text.spacing = 2.0;
@@ -4088,7 +4084,7 @@ static NSDictionary<NSString *, Class> *LCConfigBackupWhitelist(void) {
         return LCLocalized(@"软件源");
     }
     if (section == 1) {
-        return LCLocalized(@"插件更新");
+        return LCLocalized(@"LCStrengthen 更新");
     }
     if (section == 3) {
         return LCLocalized(@"配置备份");
@@ -4158,18 +4154,9 @@ static NSDictionary<NSString *, Class> *LCConfigBackupWhitelist(void) {
             }
             [self styleSettingsCell:cell];
             [self setSettingsRowIcon:cell symbol:@"arrow.clockwise" tint:[UIColor systemBlueColor]];
-            cell.textLabel.text = _checkingUpdate ? LCLocalized(@"正在检查…") : LCLocalized(@"检查插件更新");
+            cell.textLabel.text = LCLocalized(@"检查 LCStrengthen 更新");
             cell.textLabel.textColor = [UIColor systemBlueColor];
-            LCUpdaterSelfUpdateInfo *info = [LCUpdaterSelfUpdate sharedUpdater].latestInfo;
-            if (info && !info.isNewer) {
-                cell.detailTextLabel.text = LCLocalizedFormat(@"已是最新版本 %@", info.version);
-            } else if (info.isNewer) {
-                cell.detailTextLabel.text = LCLocalizedFormat(@"发现新版本 %@", info.version);
-            } else {
-                // 1.5.1: no repo shown here — the repo is fixed, and the
-                // check row shows only the check state.
-                cell.detailTextLabel.text = nil;
-            }
+            cell.detailTextLabel.text = LCLocalized(@"与网格设置里的「检查更新」是同一个通道");
             cell.selectionStyle = _checkingUpdate ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
             return cell;
         }
@@ -4306,7 +4293,7 @@ static NSDictionary<NSString *, Class> *LCConfigBackupWhitelist(void) {
         return;
     }
     if (indexPath.section == 1 && indexPath.row == 0 && !_checkingUpdate) {
-        [self checkPluginUpdate];
+        LCStrengthenCheckForUpdate();
         return;
     }
     if (indexPath.section == 1 && indexPath.row == 1) {
