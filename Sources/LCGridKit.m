@@ -18,6 +18,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
+#import "LCUpdaterUI.h"
 #import <unistd.h>
 
 // Persistence keys keep the LCGridLayout.* prefix so an in-place upgrade from
@@ -1850,6 +1851,8 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 // our overlay. In grid mode that bar is covered, so the title is reproduced here with
 // the same font and inset to keep the page visually identical.
 @property(nonatomic, strong) UILabel *titleLabel;
+// 1.8.0: 合并 LCAppUpdater 后的入口，点开是「更新 / 已安装 / 软件源 / 插件 / 设置」。
+@property(nonatomic, strong) UIButton *updaterButton;
 // Native hides its search field until the list is pulled down; mirror that instead of
 // parking an always-visible field above the icons.
 @property(nonatomic) BOOL searchRevealed;
@@ -2016,6 +2019,17 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     }
     self.titleLabel.textColor = UIColor.labelColor;
     [self.panel addSubview:self.titleLabel];
+
+    self.updaterButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.updaterButton setImage:[UIImage systemImageNamed:@"tray.and.arrow.down.fill"] forState:UIControlStateNormal];
+    self.updaterButton.tintColor = UIColor.labelColor;
+    self.updaterButton.backgroundColor = UIColor.tertiarySystemFillColor;
+    self.updaterButton.layer.cornerRadius = 18.0;
+    self.updaterButton.layer.cornerCurve = kCACornerCurveContinuous;
+    self.updaterButton.accessibilityLabel = @"管理与更新";
+    self.updaterButton.accessibilityHint = @"打开应用更新、软件源与插件管理";
+    [self.updaterButton addTarget:self action:@selector(presentUpdater) forControlEvents:UIControlEventTouchUpInside];
+    [self.panel addSubview:self.updaterButton];
     // UISearchBar 自带一圈内边距，和标题的 16pt 起始线对不齐（之前靠 barX=8 硬凑）。
     // 换成 UISearchTextField 自己控布局，顺便带上“取消”按钮。
     self.search = [UISearchTextField new];
@@ -2377,7 +2391,8 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
         CGFloat hostX = CGRectGetMinX(hostTitle);
         if (hostX > 4 && hostX < 60) inset = hostX;
     }
-    self.titleLabel.frame = CGRectMake(inset, top + 13, MAX(0, w - inset * 2), titleHeight);
+    self.titleLabel.frame = CGRectMake(inset, top + 13, MAX(0, w - inset * 2 - 44), titleHeight);
+    self.updaterButton.frame = CGRectMake(MAX(inset, w - inset - 36), top + 14, 36, 36);
     CGFloat headerHeight = 48;   // 搜索框常驻，始终为它留出高度
     CGFloat footerHeight = LGFooterHeight(self.footer.titleLabel.font.lineHeight);
     CGFloat footerGap = 14;
@@ -2624,6 +2639,11 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     self.switchButton.accessibilityLabel = toNative ? @"切换到列表布局" : @"切换到宫格布局";
     self.switchButton.accessibilityHint = @"长按打开网格设置";
 }
+- (void)presentUpdater {
+    LGInteractionFeedback(self.view);
+    [[LCUpdaterUI sharedUI] presentManager];
+}
+
 - (void)toggleMode {
     if (self.nativeMode) [self showGrid]; else [self showNative];
 }
