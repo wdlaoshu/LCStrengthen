@@ -4,7 +4,7 @@
 
 一个 dylib、一次签名、一套更新。改的是宿主自己的界面，**不改 IPA、不打包应用、不要求越狱**。
 
-下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.8.0**
+下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.8.1**
 
 ---
 
@@ -190,6 +190,7 @@ VERSION                   版本号（决定产物文件名）
 
 ## 变更记录
 
+- **1.8.1**：源页网格改为**缓存优先**——先用磁盘快照立刻画出列表，再按 15 分钟 TTL 补拉过期源，不再每次进来都转圈等网络；同时换了独立偏好键（`LCStrengthen.sourceGrid.enabled`），独立版 LCAppUpdater 留下的「开启」状态不再继承，源页默认回到 LC 原生列表。
 - **1.8.0**：融合 **LCAppUpdater 1.5.20**（MIT）——网格页标题栏新增「管理与更新」入口，内含应用更新、已安装、软件源、插件、设置五个标签；源页网格默认关闭、可在设置里打开。合并时停用了 LCAppUpdater 自己的自更新与长按手势入口，更新通道仍只保留 LCStrengthen 一套。
 - **1.7.9**：新增旧插件冲突保护。同时装着 LCGridLayout / LCSwitcher 独立 dylib 时，两份同名类与相同 Hook 会互相递归，导致 LiveContainer 一启动就闪退；现在加载阶段先扫已加载镜像，检测到旧插件就让本 dylib **完全停用**（不装 Hook、不建窗口），只弹一次提示并可一键清理这两个文件，保证宿主一定能打开。
 - **1.7.8**：多应用且有应用在跑时，状态条左侧显示一个 6pt 绿点（与抽屉里「运行中」同色），无运行应用时隐藏。
