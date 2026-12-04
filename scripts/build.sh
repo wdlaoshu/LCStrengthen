@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds one dylib from two translation units: the grid module (LG*) and the
-# switcher module (LC*). Both keep their own prefixes, so no symbols collide.
+# Builds one dylib from three parts: grid (LG*), switcher (LC*), updater (LCUpdater*/LCS*).
+# Prefixes do not overlap, so no symbols collide.
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
@@ -26,10 +26,12 @@ main() {
     -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics \
     -framework PhotosUI -framework LocalAuthentication -framework CoreHaptics \
     -framework ImageIO -framework AVKit -framework AVFoundation \
-    -I Sources \
+    -framework UniformTypeIdentifiers -lz \
+    -I Sources -I Sources/Updater \
     -install_name "@rpath/${NAME}.dylib" \
     -Wl,-undefined,error \
-    Sources/LCGridKit.m build/LCSwitcherKit.joined.m -o "$OUTPUT"
+    Sources/LCGridKit.m build/LCSwitcherKit.joined.m \
+    Sources/Updater/*.m -o "$OUTPUT"
   codesign --force --sign "${LCSTRENGTHEN_SIGN_IDENTITY:--}" --timestamp=none "$OUTPUT"
   codesign --verify --strict --verbose=2 "$OUTPUT"
   file "$OUTPUT"
