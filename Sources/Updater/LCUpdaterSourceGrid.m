@@ -21,7 +21,9 @@
 
 #pragma mark - Constants & Keys
 
-static NSString *const kLCSGEnabledKey       = @"LCSourceGrid.enabled";
+// 合并进 LCStrengthen 后换新键：独立版留下的 LCSourceGrid.enabled=YES 不再生效，
+// 默认仍是关闭（源页用 LC 原生列表，走它自己的缓存）。
+static NSString *const kLCSGEnabledKey       = @"LCStrengthen.sourceGrid.enabled";
 static NSString *const kLCSGNavModeKey       = @"LCSourceGrid.navMode";      // 0 = Mode A (Flat), 1 = Mode B (Two-Level)
 static NSString *const kLCSGLayoutModeKey    = @"LCSourceGrid.layoutMode";   // 0 = 3-col Grid, 1 = 4-col Grid, 2 = Card List
 static NSString *const kLCSGSortModeKey      = @"LCSourceGrid.sortMode";     // 0 = Default, 1 = Date Desc, 2 = Name A-Z
@@ -321,6 +323,7 @@ static void LCSGLog(NSString *fmt, ...) {
 @property (nonatomic, strong) NSMutableArray<NSString *> *diagnosticNotes;
 + (instancetype)shared;
 - (void)reloadAllSourcesForceNetwork:(BOOL)forceNetwork onUpdate:(void (^)(void))onUpdate;
+- (void)rebuildFromSnapshot:(LCUpdaterSnapshot *)snapshot;
 - (void)addCustomSourceURL:(NSString *)urlString;
 - (void)installAppWithDownloadURL:(NSString *)downloadURL fromVC:(UIViewController *)vc;
 @end
@@ -1076,6 +1079,18 @@ static LCSGSourceRepo *LCSGRepoFromStatus(LCSourceStatus *status) {
     self.view.backgroundColor = [UIColor systemBackgroundColor];
 
     [self setupUI];
+    // 缓存优先：先用磁盘里的快照把界面画出来（离线也有内容、秒开），
+    // 再按 TTL 去补拉过期的源。以前只在网络回来后才有内容，所以每次进来都是转圈。
+    __weak typeof(self) weakSelf = self;
+    [[LCUpdaterService sharedService] loadCachedSnapshotWithCompletion:^(LCUpdaterSnapshot *snapshot) {
+        if (!snapshot) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            LCSGOverlayViewController *self_ = weakSelf;
+            if (!self_) return;
+            [[LCSGSourceManager shared] rebuildFromSnapshot:snapshot];
+            [self_ rebuildDisplayedApps];
+        });
+    }];
     [self reloadSourcesForce:NO];
 }
 
