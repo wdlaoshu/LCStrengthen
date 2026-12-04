@@ -332,6 +332,7 @@ static NSString *const LGUpdateAttemptKey = @"LCStrengthen.update.lastAttempt";
 static NSString *const LGUpdateSuccessKey = @"LCStrengthen.update.lastSuccess";
 static NSString *const LGUpdateSkippedKey = @"LCStrengthen.update.skippedVersion";
 static NSString *const LGUpdateInstalledKey = @"LCStrengthen.update.installedFile";
+static NSString *const LGUpdateCheckEndedNotification = @"LCStrengthenUpdateCheckDidEnd";
 static NSTimeInterval const LGUpdateRefreshInterval = 6.0 * 60.0 * 60.0;
 static NSTimeInterval const LGUpdateRetryInterval = 15.0 * 60.0;
 
@@ -387,6 +388,12 @@ static NSString *LGInstalledVersion(void) {
 }
 
 // MARK: - Update check and self-install (ported from LCSwitcher)
+
+static void LGPostUpdateCheckEnded(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:LGUpdateCheckEndedNotification object:nil];
+    });
+}
 
 static UIViewController *LGUpdateTopViewController(void) {
     UIWindow *keyWindow = nil, *fallbackWindow = nil;
@@ -570,11 +577,13 @@ static void LGStatsReport(BOOL force) {
 - (void)checkUserInitiated:(BOOL)userInitiated {
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
         if (userInitiated) LGPresentUpdateAlert(@"无法检查更新", @"请回到 LiveContainer 前台后再试。", @[LGUpdateOKAction()]);
+        LGPostUpdateCheckEnded();
         return;
     }
     @synchronized (self) {
         if (_busy) {
             if (userInitiated) LGPresentUpdateAlert(@"正在检查", @"上一次检查还没有结束，请稍候。", @[LGUpdateOKAction()]);
+            LGPostUpdateCheckEnded();
             return;
         }
         _busy = YES;
@@ -608,6 +617,7 @@ static void LGStatsReport(BOOL force) {
         }
 
         @synchronized (strongSelf) { strongSelf->_busy = NO; }
+        LGPostUpdateCheckEnded();
         if (!strongSelf) return;
         if (!release) {
             if (userInitiated) {
