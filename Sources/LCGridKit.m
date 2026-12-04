@@ -731,7 +731,8 @@ static void LGStatsReport(BOOL force) {
     [NSLayoutConstraint activateConstraints:@[
         [bar.widthAnchor constraintEqualToConstant:220.0],
         [bar.centerXAnchor constraintEqualToAnchor:alert.view.centerXAnchor],
-        [bar.bottomAnchor constraintEqualToAnchor:alert.view.bottomAnchor constant:-22.0]
+        // 12pt 离底：留出与上方文字的空隙，又不会顶到圆角
+        [bar.bottomAnchor constraintEqualToAnchor:alert.view.bottomAnchor constant:-12.0]
     ]];
     _downloadBar = bar;
     _progressAlert = alert;
