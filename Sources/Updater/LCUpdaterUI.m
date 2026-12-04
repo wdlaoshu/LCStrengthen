@@ -3927,6 +3927,7 @@ static NSDictionary<NSString *, Class> *LCConfigBackupWhitelist(void) {
 @implementation LCUpdaterTokenViewController {
     NSString *_statusMessage;
     BOOL _checkingUpdate;
+    BOOL _checkingStrengthen;
     // Last GitHub verify result (in-memory only; the token itself stays in
     // UserDefaults exactly as before — never moved to the Keychain silently).
     NSString *_githubVerifyMessage;
@@ -3941,6 +3942,7 @@ static NSDictionary<NSString *, Class> *LCConfigBackupWhitelist(void) {
     [super viewDidLoad];
     self.title = LCLocalized(@"设置");
     self.navigationItem.leftBarButtonItem = LCSymbolBarItem(@"xmark", LCLocalized(@"关闭"), self, @selector(close));
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(strengthenCheckEnded) name:@"LCStrengthenUpdateCheckDidEnd" object:nil];
     // 1.3.0: no Save button. Settings save instantly, so closing with X
     // can never silently lose an edit.
     self.tableView.rowHeight = UITableViewAutomaticDimension;
@@ -3949,6 +3951,12 @@ static NSDictionary<NSString *, Class> *LCConfigBackupWhitelist(void) {
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(selfUpdateChanged) name:LCUpdaterSourcesDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(selfUpdateChanged) name:LCUpdaterSnapshotDidRefreshNotification object:nil];
 }
+- (void)strengthenCheckEnded {
+    if (!_checkingStrengthen) return;
+    _checkingStrengthen = NO;
+    [self.tableView reloadData];
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self refreshHeaderCard];
@@ -4154,9 +4162,19 @@ static NSDictionary<NSString *, Class> *LCConfigBackupWhitelist(void) {
             }
             [self styleSettingsCell:cell];
             [self setSettingsRowIcon:cell symbol:@"arrow.clockwise" tint:[UIColor systemBlueColor]];
-            cell.textLabel.text = LCLocalized(@"检查 LCStrengthen 更新");
-            cell.textLabel.textColor = [UIColor systemBlueColor];
-            cell.detailTextLabel.text = LCLocalized(@"与网格设置里的「检查更新」是同一个通道");
+            if (_checkingStrengthen) {
+                UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+                [spinner startAnimating];
+                cell.accessoryView = spinner;
+                cell.textLabel.text = LCLocalized(@"正在检查更新…");
+                cell.textLabel.textColor = [UIColor secondaryLabelColor];
+                cell.detailTextLabel.text = nil;
+            } else {
+                cell.accessoryView = nil;
+                cell.textLabel.text = LCLocalized(@"检查 LCStrengthen 更新");
+                cell.textLabel.textColor = [UIColor systemBlueColor];
+                cell.detailTextLabel.text = LCLocalized(@"与网格设置里的「检查更新」是同一个通道");
+            }
             cell.selectionStyle = _checkingUpdate ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
             return cell;
         }
@@ -4293,6 +4311,17 @@ static NSDictionary<NSString *, Class> *LCConfigBackupWhitelist(void) {
         return;
     }
     if (indexPath.section == 1 && indexPath.row == 0 && !_checkingUpdate) {
+        if (_checkingStrengthen) return;
+        _checkingStrengthen = YES;
+        [self.tableView reloadData];
+        // 兜底：网络异常时若通知没到，30 秒后自己收掉转圈，避免一直转。
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            LCUpdaterTokenViewController *strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf->_checkingStrengthen) return;
+            strongSelf->_checkingStrengthen = NO;
+            [strongSelf.tableView reloadData];
+        });
         LCStrengthenCheckForUpdate();
         return;
     }
