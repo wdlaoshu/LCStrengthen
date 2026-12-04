@@ -508,7 +508,7 @@ static void LGStatsReport(BOOL force) {
     }] resume];
 }
 
-@interface LGUpdateChecker : NSObject
+@interface LGUpdateChecker : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic, strong) NSURLSession *session;
 + (instancetype)shared;
 + (void)scheduleAutomaticCheckIfNeeded;
@@ -529,6 +529,12 @@ static void LGStatsReport(BOOL force) {
 @implementation LGUpdateChecker {
     BOOL _busy;
     BOOL _installing;
+    NSMutableData *_downloadBuffer;
+    NSInteger _downloadExpected;
+    NSUInteger _downloadTaskID;
+    UIProgressView *_downloadBar;
+    UIAlertController *_progressAlert;
+    void (^_downloadFinish)(NSData *, NSHTTPURLResponse *, NSError *);
 }
 
 + (instancetype)shared {
@@ -703,10 +709,23 @@ static void LGStatsReport(BOOL force) {
 - (UIAlertController *)presentProgressWithMessage:(NSString *)message {
     UIViewController *presenter = LGUpdateTopViewController();
     if (!presenter) return nil;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"正在更新 LCGridLayout"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"正在更新 LCStrengthen"
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
     alert.overrideUserInterfaceStyle = LGPreferredAppearance();
+
+    UIProgressView *bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
+    bar.progress = 0.0;
+    [alert.view addSubview:bar];
+    [NSLayoutConstraint activateConstraints:@[
+        [bar.widthAnchor constraintEqualToConstant:220.0],
+        [bar.centerXAnchor constraintEqualToAnchor:alert.view.centerXAnchor],
+        [bar.bottomAnchor constraintEqualToAnchor:alert.view.bottomAnchor constant:-22.0]
+    ]];
+    _downloadBar = bar;
+    _progressAlert = alert;
+
     [presenter presentViewController:alert animated:NO completion:nil];
     return alert;
 }
@@ -714,6 +733,8 @@ static void LGStatsReport(BOOL force) {
 - (void)finishProgress:(UIAlertController *)progress title:(NSString *)title message:(NSString *)message {
     dispatch_async(dispatch_get_main_queue(), ^{
         self->_installing = NO;
+        self->_downloadBar = nil;
+        self->_progressAlert = nil;
         [progress dismissViewControllerAnimated:YES completion:^{
             LGPresentUpdateAlert(title, message ?: @"", @[LGUpdateOKAction()]);
         }];
@@ -740,8 +761,17 @@ static void LGStatsReport(BOOL force) {
         [request setValue:@"application/octet-stream" forHTTPHeaderField:@"Accept"];
         [request setValue:@"LCStrengthen" forHTTPHeaderField:@"User-Agent"];
 
-        [[strongSelf->_session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        strongSelf->_downloadBuffer = [NSMutableData data];
+        strongSelf->_downloadExpected = -1;
+        NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        config.timeoutIntervalForRequest = 30.0;
+        config.timeoutIntervalForResource = 300.0;
+        NSURLSession *downloadSession = [NSURLSession sessionWithConfiguration:config delegate:strongSelf delegateQueue:nil];
+        NSURLSessionDataTask *task = [downloadSession dataTaskWithRequest:request];
+        strongSelf->_downloadTaskID = task.taskIdentifier;
+        strongSelf->_downloadFinish = ^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+            [downloadSession finishTasksAndInvalidate];
+            NSInteger status = response ? response.statusCode : 0;
             if (error || status != 200 || !data.length) {
                 NSString *reason = error.localizedDescription ?: [NSString stringWithFormat:@"下载失败（HTTP %ld）", (long)status];
                 [strongSelf finishProgress:progress title:@"更新失败" message:reason];
@@ -754,16 +784,57 @@ static void LGStatsReport(BOOL force) {
                 return;
             }
             if (!LGUpdateDataIsDylib(data)) {
-                [strongSelf finishProgress:progress title:@"更新失败" message:@"下载的文件不是有效的 arm64 LCGridLayout.dylib。"];
+                [strongSelf finishProgress:progress title:@"更新失败" message:@"下载的文件不是有效的 arm64 LCStrengthen.dylib。"];
                 return;
             }
 
             dispatch_async(dispatch_get_main_queue(), ^{
+                strongSelf->_downloadBar.progress = 1.0;
                 progress.message = @"正在签名并替换插件…";
                 [strongSelf installData:data release:release progress:progress];
             });
-        }] resume];
+        };
+        [task resume];
     });
+}
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+didReceiveResponse:(NSURLResponse *)response
+ completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+    if (dataTask.taskIdentifier == _downloadTaskID) {
+        _downloadExpected = (NSInteger)response.expectedContentLength;
+    }
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data {
+    if (dataTask.taskIdentifier != _downloadTaskID) return;
+    [_downloadBuffer appendData:data];
+    NSInteger received = (NSInteger)_downloadBuffer.length;
+    double fraction = _downloadExpected > 0 ? MIN(1.0, (double)received / (double)_downloadExpected) : 0.0;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_downloadBar.progress = (float)fraction;
+        if (self->_progressAlert) {
+            NSString *bytes = [NSByteCountFormatter stringFromByteCount:received countStyle:NSByteCountFormatterCountStyleFile];
+            if (self->_downloadExpected > 0) {
+                NSString *total = [NSByteCountFormatter stringFromByteCount:self->_downloadExpected countStyle:NSByteCountFormatterCountStyleFile];
+                self->_progressAlert.message = [NSString stringWithFormat:@"正在下载更新… %.0f%%（%@ / %@）", fraction * 100.0, bytes, total];
+            } else {
+                self->_progressAlert.message = [NSString stringWithFormat:@"正在下载更新… %@", bytes];
+            }
+        }
+    });
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    if (task.taskIdentifier != _downloadTaskID) return;
+    void (^finish)(NSData *, NSHTTPURLResponse *, NSError *) = _downloadFinish;
+    _downloadFinish = nil;
+    NSData *data = [_downloadBuffer copy] ?: [NSData data];
+    _downloadBuffer = nil;
+    if (!finish) return;
+    dispatch_async(dispatch_get_main_queue(), ^{ finish(data, (NSHTTPURLResponse *)task.response, error); });
 }
 
 - (void)installData:(NSData *)data
@@ -4912,6 +4983,15 @@ void LCStrengthenPresentConflictAlertIfNeeded(void) {
                                                      handler:nil];
         LGPresentUpdateAlert(@"检测到旧版插件", message, @[clean, later]);
     });
+}
+
+// 合并后的统一入口：LCUpdaterUI 的「设置」页调用这里检查 LCStrengthen 自身的更新。
+NSString *LCStrengthenCurrentVersion(void) {
+    return LGInstalledVersion();
+}
+
+void LCStrengthenCheckForUpdate(void) {
+    [[LGUpdateChecker shared] checkUserInitiated:YES];
 }
 
 __attribute__((constructor)) static void LGInitialize(void) {
