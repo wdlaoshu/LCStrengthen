@@ -4,7 +4,7 @@
 
 一个 dylib、一次签名、一套更新。改的是宿主自己的界面，**不改 IPA、不打包应用、不要求越狱**。
 
-下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.7.9**
+下载：[Releases](https://github.com/wdlaoshu/LCStrengthen/releases) · 许可：[AGPL-3.0](LICENSE) · 当前版本 **1.8.0**
 
 ---
 
@@ -21,6 +21,7 @@ LCStrengthen 把这两块各自做成一个模块，编译进同一个 dylib：
 | --- | --- | --- |
 | **网格模块**（`LG*`，来自 LCGridLayout 1.2.2） | 「我的应用」页的图标网格、搜索、空间分页、背景、拖动排序、隐藏/卸载 | 只在 LC 宿主主进程 |
 | **切换器模块**（`LC*`，来自 LCSwitcher 1.4.11） | 贴边微珠、切换抽屉、缩放/画中画/全屏、多任务侧边栏接管 | LC 宿主多任务模式 |
+| **更新模块**（`LCUpdater*` / `LCS*`，来自 LCAppUpdater 1.5.20） | 应用更新、已安装列表、软件源管理、插件导入与更新、源页网格 | LC 宿主主进程 |
 
 两块界面在宿主里本来就不抢同一块区域：网格铺在「我的应用」页，微珠贴在屏幕边缘、抽屉从边上滑出。合并后一次加载、一套设置入口、一个更新通道。
 
@@ -87,7 +88,19 @@ LCStrengthen 把这两块各自做成一个模块，编译进同一个 dylib：
 - 不新建 `UIWindow`、不抢 `rootViewController`，挂在宿主 keyWindow 顶层
 - `.appex` 多任务子进程内绝不重复显示
 
-### 三、统一的更新通道
+### 三、管理与更新（来自 LCAppUpdater）
+
+网格页标题栏右侧的托盘按钮打开五标签管理器：
+
+- **更新**：扫描已安装应用的源版本，列出可更新项，交给 LiveContainer 原生安装流程
+- **已安装**：按源分组查看本机应用与当前版本
+- **软件源**：添加 / 删除 JSON 源与 GitHub 仓库源，查看每个源的刷新状态并单独重试
+- **插件**：导入 / 更新 dylib 与 deb，可选「从 GitHub 仓库导入」，导入后自动绑定更新源
+- **设置**：缓存与 TTL、GitHub Token、配置备份
+
+源页网格（把 LC 的「源」页换成 3/4 列网格）默认关闭，可在该管理器的设置里打开；它与 LC 共用同一份源缓存，15 分钟 TTL，不会重复拉取。
+
+### 四、统一的更新通道
 
 - 启动后自动检查（成功一次后 6 小时再查，失败 15 分钟重试），设置页也能手动检查
 - 检查到新版本：**立即更新** → 下载 `LCStrengthen_v<版本>.dylib` → 核对 GitHub 提供的 SHA-256 → 确认是 arm64、`MH_DYLIB`、install name 为 LCStrengthen → 放进 Tweaks 目录并删除旧版本
@@ -138,6 +151,7 @@ bash scripts/build.sh
 ```
 Sources/LCGridKit.m       网格模块（LG*，约 4.9k 行）
 Sources/LCSwitcherKit.m   切换器模块（LC*，约 6.7k 行）
+Sources/Updater/*.m       更新模块（LCUpdater* / LCS*，23 个文件）
 Sources/LCSwitcher.h      切换器对外声明
 scripts/build.sh          两个 .m 一起编译成一个 dylib
 scripts/verify_macho.py   Mach-O 平台/架构/依赖/签名校验
@@ -176,6 +190,7 @@ VERSION                   版本号（决定产物文件名）
 
 ## 变更记录
 
+- **1.8.0**：融合 **LCAppUpdater 1.5.20**（MIT）——网格页标题栏新增「管理与更新」入口，内含应用更新、已安装、软件源、插件、设置五个标签；源页网格默认关闭、可在设置里打开。合并时停用了 LCAppUpdater 自己的自更新与长按手势入口，更新通道仍只保留 LCStrengthen 一套。
 - **1.7.9**：新增旧插件冲突保护。同时装着 LCGridLayout / LCSwitcher 独立 dylib 时，两份同名类与相同 Hook 会互相递归，导致 LiveContainer 一启动就闪退；现在加载阶段先扫已加载镜像，检测到旧插件就让本 dylib **完全停用**（不装 Hook、不建窗口），只弹一次提示并可一键清理这两个文件，保证宿主一定能打开。
 - **1.7.8**：多应用且有应用在跑时，状态条左侧显示一个 6pt 绿点（与抽屉里「运行中」同色），无运行应用时隐藏。
 - **1.7.7**：单/多应用提示改为功能栏上方一行小字状态条（左对齐、上方 0.5pt 细线），多应用时显示「多应用 · N 个在跑」；去掉「单 / 双」胶囊，功能栏恢复五项等宽。
@@ -232,5 +247,6 @@ VERSION                   版本号（决定产物文件名）
 
 - **LCGridLayout** — 图标网格模块。原作者 Kan9e（[Kan9e/LCGridLayout](https://github.com/Kan9e/LCGridLayout)），AGPL-3.0。
 - **LCSwitcher** — 切换器模块。作者 Oily / Gnoix（[wdlaoshu/lcswitcher](https://github.com/wdlaoshu/lcswitcher)），MIT；MIT 与 AGPL 兼容，合并后整体按 AGPL-3.0 分发，原作者署名保留。
+- **LCAppUpdater** — 更新与源管理模块（[wdlaoshu/LCAppUpdater](https://github.com/wdlaoshu/LCAppUpdater) 1.5.20），MIT；合并后整体按 AGPL-3.0 分发，原作者署名保留。
 
 完整署名与改动记录见 [NOTICE.md](NOTICE.md)。`LICENSE` 为 AGPL-3.0 原文，未做修改。
