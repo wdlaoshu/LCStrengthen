@@ -1743,3 +1743,28 @@ static UIImage *LCLoadAppIcon(NSString *bundlePath, NSDictionary *info) {
 }
 
 @end
+
+#pragma mark - 图标角标查询（供网格模块使用）
+
+/// 该 bundle 是否有可用更新。数据来自当前快照（缓存优先，不会触发联网）。
+BOOL LCUpdaterAppHasUpdate(NSString *bundleIdentifier) {
+    if (bundleIdentifier.length == 0) {
+        return NO;
+    }
+    LCUpdaterSnapshot *snapshot = [LCUpdaterService sharedService].latestSnapshot;
+    for (LCAppUpdateMatch *match in snapshot.updates) {
+        if (!match.hasUpdate) {
+            continue;
+        }
+        if ([match.installed.bundleIdentifier isEqualToString:bundleIdentifier]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+/// 当前快照里可更新应用的数量（0 表示没有或还没加载）。
+NSUInteger LCUpdaterAvailableUpdateCount(void) {
+    LCUpdaterSnapshot *snapshot = [LCUpdaterService sharedService].latestSnapshot;
+    return snapshot.updateCount;
+}
