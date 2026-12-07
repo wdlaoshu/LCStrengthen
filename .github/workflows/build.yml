@@ -102,6 +102,14 @@ jobs:
           bash scripts/build.sh
           ls -l dist/
 
+      - name: 编译失败诊断
+        if: failure()
+        run: |
+          echo "### 构建日志（错误行）" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          (grep -nE "error:|fatal error" logs/build.log | head -40 || true) >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
       - name: 复核产物
         run: |
           set -euo pipefail
