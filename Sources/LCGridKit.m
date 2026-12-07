@@ -19,6 +19,9 @@
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #import "LCUpdaterUI.h"
+
+// 由更新模块提供：当前快照里这个 bundle 是否有更新（不会触发联网）。
+extern BOOL LCUpdaterAppHasUpdate(NSString *bundleIdentifier);
 #import <unistd.h>
 
 // Persistence keys keep the LCGridLayout.* prefix so an in-place upgrade from
@@ -1705,6 +1708,8 @@ static UIView *LGRunningLight(CGFloat size) {
 @property(nonatomic) BOOL locked;
 @property(nonatomic, strong) UIView *runningLight;
 @property(nonatomic, strong) UIButton *closeBadge;
+@property(nonatomic, strong) UIImageView *updateBadge;
+@property(nonatomic) BOOL hasUpdate;
 @property(nonatomic, copy) void (^onClose)(void);
 - (void)setRunning:(BOOL)running closable:(BOOL)closable;
 - (void)lgShowIcon:(UIImage *)image animated:(BOOL)animated;
@@ -1741,6 +1746,14 @@ static UIView *LGRunningLight(CGFloat size) {
         _lock.hidden = YES;
         _runningLight = LGRunningLight(10);
         _runningLight.hidden = YES;
+        _updateBadge = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.down.circle.fill"]];
+        _updateBadge.tintColor = UIColor.systemBlueColor;
+        _updateBadge.contentMode = UIViewContentModeScaleAspectFit;
+        _updateBadge.backgroundColor = UIColor.systemBackgroundColor;
+        _updateBadge.layer.cornerRadius = 8;
+        _updateBadge.layer.cornerCurve = kCACornerCurveContinuous;
+        _updateBadge.clipsToBounds = YES;
+        _updateBadge.hidden = YES;
         _closeBadge = [UIButton buttonWithType:UIButtonTypeCustom];
         [_closeBadge setImage:LGCloseBadgeImage(19) forState:UIControlStateNormal];
         _closeBadge.hidden = YES;
@@ -1748,6 +1761,7 @@ static UIView *LGRunningLight(CGFloat size) {
         [self.contentView addSubview:_icon];
         [self.contentView addSubview:_lock];
         [self.contentView addSubview:_runningLight];
+        [self.contentView addSubview:_updateBadge];
         [self.contentView addSubview:_closeBadge];
         [self.contentView addSubview:_label];
         self.backgroundColor = UIColor.clearColor;
@@ -1762,6 +1776,11 @@ static UIView *LGRunningLight(CGFloat size) {
     _locked = locked;
     self.lock.hidden = !locked;
 }
+
+- (void)setHasUpdate:(BOOL)hasUpdate {
+    _hasUpdate = hasUpdate;
+    self.updateBadge.hidden = !hasUpdate;
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat size = LGIconSide(self.bounds.size.width, self.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad,
@@ -1774,6 +1793,8 @@ static UIView *LGRunningLight(CGFloat size) {
     CGFloat lightSize = 10;
     _runningLight.frame = CGRectMake(CGRectGetMaxX(_icon.frame)-lightSize-1,
                                      CGRectGetMaxY(_icon.frame)-lightSize-1, lightSize, lightSize);
+    _updateBadge.frame = CGRectMake(CGRectGetMinX(_icon.frame)-3,
+                                    CGRectGetMinY(_icon.frame)-3, 16, 16);
     CGFloat badgeSize = 24;
     _closeBadge.frame = CGRectMake(CGRectGetMaxX(_icon.frame)-badgeSize+4,
                                    CGRectGetMinY(_icon.frame)-5, badgeSize, badgeSize);
@@ -1927,6 +1948,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 @property(nonatomic) BOOL spaceTransitioning;
 @property(nonatomic) CFTimeInterval lastDragTick;
 @property(nonatomic, strong) id inactiveObserver;
+@property(nonatomic, strong) id updatesObserver;
 @property(nonatomic, strong) UISearchTextField *search;
 @property(nonatomic, strong) UIButton *searchCancelButton;
 // The host draws "App" as a large title inside its navigation bar, which sits above
@@ -2183,6 +2205,12 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     __weak typeof(self) weakSelf = self;
     self.nativeSearchObserver = [NSNotificationCenter.defaultCenter addObserverForName:UITextFieldTextDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         [weakSelf mirrorNativeSearchText:note.object];
+    }];
+    self.updatesObserver = [NSNotificationCenter.defaultCenter addObserverForName:@"LCUpdaterSnapshotDidRefreshNotification"
+                                                                          object:nil
+                                                                           queue:NSOperationQueue.mainQueue
+                                                                       usingBlock:^(NSNotification *note) {
+        [weakSelf refreshVisibleIcons];
     }];
     self.inactiveObserver = [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         [weakSelf finishSpaceDragCancelled:YES];
@@ -2854,7 +2882,8 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
     cell.contentView.alpha = self.draggingCell && [LGCustomizationKey(entry) isEqual:LGCustomizationKey(self.pressEntry)] ? 0 : 1;
     cell.label.text = entry.name;
     cell.locked = entry.locked;
-    cell.accessibilityLabel = entry.name;
+    cell.hasUpdate = LCUpdaterAppHasUpdate(entry.bundleId);
+    cell.accessibilityLabel = cell.hasUpdate ? [entry.name stringByAppendingString:@"，有可用更新"] : entry.name;
     cell.showName = [NSUserDefaults.standardUserDefaults boolForKey:LGNames];
     [self configureIconForEntry:entry cell:cell];
     __weak typeof(self) weakSelf = self;
@@ -2943,7 +2972,9 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
         for (NSIndexPath *path in collection.indexPathsForVisibleItems) {
             if (path.item >= (NSInteger)items.count) continue;
             LGCell *cell = (LGCell *)[collection cellForItemAtIndexPath:path];
-            if (cell) [self configureIconForEntry:items[path.item] cell:cell];
+            if (!cell) continue;
+            [self configureIconForEntry:items[path.item] cell:cell];
+            cell.hasUpdate = LCUpdaterAppHasUpdate(items[path.item].bundleId);
         }
     }
 }
@@ -4051,6 +4082,7 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
 - (void)dealloc {
     [self.unlockContext invalidate];
     [self.dragTimer invalidate];
+    if (self.updatesObserver) [NSNotificationCenter.defaultCenter removeObserver:self.updatesObserver];
     if (self.inactiveObserver) [NSNotificationCenter.defaultCenter removeObserver:self.inactiveObserver];
     if (self.nativeSearchObserver) [NSNotificationCenter.defaultCenter removeObserver:self.nativeSearchObserver];
     [self.navTapGuard.view removeGestureRecognizer:self.navTapGuard];
