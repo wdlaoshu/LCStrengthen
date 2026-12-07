@@ -2973,8 +2973,9 @@ typedef NS_ENUM(NSInteger, LGSheetAction) {
             if (path.item >= (NSInteger)items.count) continue;
             LGCell *cell = (LGCell *)[collection cellForItemAtIndexPath:path];
             if (!cell) continue;
-            [self configureIconForEntry:items[path.item] cell:cell];
-            cell.hasUpdate = LCUpdaterAppHasUpdate(items[path.item].bundleId);
+            LGEntry *entry = items[path.item];
+            [self configureIconForEntry:entry cell:cell];
+            cell.hasUpdate = LCUpdaterAppHasUpdate(entry.bundleId);
         }
     }
 }
